@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CourseSelect } from "@/components/courses/course-select";
 import { fetchCourseGrade } from "@/lib/grading-api";
+import { fetchCourseAssignments } from "@/lib/assignments-api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,15 +15,46 @@ function round(value, digits = 1) {
   return Math.round(value * factor) / factor;
 }
 
-function buildRowsFromGrade(grade) {
-  return grade.categories.map((category) => ({
-    id: category.id,
-    name: category.name,
-    weight: String(category.weight_percent ?? 0),
-    score: category.percent === null || category.percent === undefined
-      ? ""
-      : String(round(category.percent)),
-  }));
+function buildAssignmentDraft(assignment) {
+  return {
+    id: assignment.id,
+    title: assignment.title,
+    points: assignment.points === null || assignment.points === undefined ? "" : String(assignment.points),
+    score: assignment.score_earned === null || assignment.score_earned === undefined ? "" : String(assignment.score_earned),
+  };
+}
+
+// Mirrors the category-percent formula in backend/app/services/grade_calculation.py
+// so the what-if category score matches what the assignment edits imply.
+function computeCategoryScoreFromAssignments(assignments) {
+  let earned = 0;
+  let possible = 0;
+
+  for (const assignment of assignments) {
+    const points = parseFloat(assignment.points);
+    const score = parseFloat(assignment.score);
+    if (Number.isNaN(points) || points <= 0 || Number.isNaN(score)) continue;
+    earned += score;
+    possible += points;
+  }
+
+  if (possible <= 0) return null;
+  return round((earned / possible) * 100);
+}
+
+function buildRowsFromGrade(grade, assignmentsByCategory) {
+  return grade.categories.map((category) => {
+    const assignments = (assignmentsByCategory[category.id] ?? []).map(buildAssignmentDraft);
+    return {
+      id: category.id,
+      name: category.name,
+      weight: String(category.weight_percent ?? 0),
+      score: category.percent === null || category.percent === undefined
+        ? ""
+        : String(round(category.percent)),
+      assignments,
+    };
+  });
 }
 
 export default function GradeCalculatorPage() {
@@ -33,6 +65,7 @@ export default function GradeCalculatorPage() {
   const [target, setTarget] = useState("90");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState(new Set());
 
   useEffect(() => {
     const storedToken = localStorage.getItem("access_token");
@@ -58,9 +91,19 @@ export default function GradeCalculatorPage() {
       setError("");
 
       try {
-        const grade = await fetchCourseGrade(courseId, token);
+        const [grade, assignments] = await Promise.all([
+          fetchCourseGrade(courseId, token),
+          fetchCourseAssignments(courseId, token),
+        ]);
         if (isCancelled) return;
-        setRows(buildRowsFromGrade(grade));
+
+        const assignmentsByCategory = {};
+        for (const assignment of assignments) {
+          if (!assignment.category_id) continue;
+          (assignmentsByCategory[assignment.category_id] ??= []).push(assignment);
+        }
+
+        setRows(buildRowsFromGrade(grade, assignmentsByCategory));
       } catch (err) {
         if (isCancelled) return;
         if (err.message.includes("401") || err.message.includes("403")) {
@@ -86,6 +129,34 @@ export default function GradeCalculatorPage() {
     setRows((currentRows) =>
       currentRows.map((row) => (row.id === id ? { ...row, [field]: value } : row))
     );
+  };
+
+  const handleAssignmentChange = (categoryId, assignmentId, field, value) => {
+    setRows((currentRows) =>
+      currentRows.map((row) => {
+        if (row.id !== categoryId) return row;
+
+        const assignments = row.assignments.map((assignment) =>
+          assignment.id === assignmentId ? { ...assignment, [field]: value } : assignment
+        );
+        const derivedScore = computeCategoryScoreFromAssignments(assignments);
+
+        return {
+          ...row,
+          assignments,
+          score: derivedScore === null ? row.score : String(derivedScore),
+        };
+      })
+    );
+  };
+
+  const toggleCategoryExpanded = (categoryId) => {
+    setExpandedCategoryIds((current) => {
+      const next = new Set(current);
+      if (next.has(categoryId)) next.delete(categoryId);
+      else next.add(categoryId);
+      return next;
+    });
   };
 
   const result = useMemo(() => {
@@ -190,7 +261,9 @@ export default function GradeCalculatorPage() {
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
                   Weights and scores are prefilled from your current grades. Clear a score to
-                  treat that category as remaining, or edit any value to experiment.
+                  treat that category as remaining, or edit any value to experiment. Expand a
+                  category to try hypothetical scores on individual assignments instead &mdash;
+                  nothing here is saved.
                 </p>
 
                 <div className="grid grid-cols-[1fr_7rem_7rem] gap-3 text-sm font-medium text-muted-foreground">
@@ -199,22 +272,81 @@ export default function GradeCalculatorPage() {
                   <span>Score %</span>
                 </div>
 
-                {rows.map((row) => (
-                  <div key={row.id} className="grid grid-cols-[1fr_7rem_7rem] gap-3 items-center">
-                    <span className="truncate">{row.name}</span>
-                    <Input
-                      type="number"
-                      value={row.weight}
-                      onChange={(e) => handleRowChange(row.id, "weight", e.target.value)}
-                    />
-                    <Input
-                      type="number"
-                      placeholder="remaining"
-                      value={row.score}
-                      onChange={(e) => handleRowChange(row.id, "score", e.target.value)}
-                    />
-                  </div>
-                ))}
+                {rows.map((row) => {
+                  const hasAssignments = row.assignments.length > 0;
+                  const isExpanded = expandedCategoryIds.has(row.id);
+
+                  return (
+                    <div key={row.id} className="space-y-2">
+                      <div className="grid grid-cols-[1fr_7rem_7rem] gap-3 items-center">
+                        {hasAssignments ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleCategoryExpanded(row.id)}
+                            className="truncate text-left hover:underline"
+                          >
+                            {isExpanded ? "▾" : "▸"} {row.name}
+                          </button>
+                        ) : (
+                          <span className="truncate">{row.name}</span>
+                        )}
+                        <Input
+                          type="number"
+                          value={row.weight}
+                          onChange={(e) => handleRowChange(row.id, "weight", e.target.value)}
+                        />
+                        <Input
+                          type="number"
+                          placeholder="remaining"
+                          value={row.score}
+                          disabled={hasAssignments}
+                          onChange={(e) => handleRowChange(row.id, "score", e.target.value)}
+                        />
+                      </div>
+
+                      {hasAssignments && isExpanded && (
+                        <div className="ml-4 border-l pl-4">
+                          <div className="grid grid-cols-[1fr_6rem_6rem] gap-3 text-xs font-medium text-muted-foreground">
+                            <span>Assignment</span>
+                            <span>Score</span>
+                            <span>Points</span>
+                          </div>
+                          <div
+                            className={
+                              row.assignments.length > 5
+                                ? "mt-2 max-h-56 space-y-2 overflow-y-auto pr-1"
+                                : "mt-2 space-y-2"
+                            }
+                          >
+                          {row.assignments.map((assignment) => (
+                            <div
+                              key={assignment.id}
+                              className="grid grid-cols-[1fr_6rem_6rem] gap-3 items-center"
+                            >
+                              <span className="truncate text-sm">{assignment.title}</span>
+                              <Input
+                                type="number"
+                                placeholder="ungraded"
+                                value={assignment.score}
+                                onChange={(e) =>
+                                  handleAssignmentChange(row.id, assignment.id, "score", e.target.value)
+                                }
+                              />
+                              <Input
+                                type="number"
+                                value={assignment.points}
+                                onChange={(e) =>
+                                  handleAssignmentChange(row.id, assignment.id, "points", e.target.value)
+                                }
+                              />
+                            </div>
+                          ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </CardContent>
