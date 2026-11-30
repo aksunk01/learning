@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.db.database import engine
@@ -22,6 +24,9 @@ origins = [
     # string as Origin - the .ts.net regex below doesn't match this).
     "http://dueboard",
 ]
+
+# Extra comma-separated origins for local dev only; set by scripts/dev-up.sh, never in prod.
+origins += [o.strip() for o in os.getenv("DEV_CORS_ORIGINS", "").split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,

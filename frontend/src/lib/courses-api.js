@@ -1,179 +1,83 @@
+import { baseUrlOrThrow, handleResponse } from "@/lib/api-helpers";
+
 export async function fetchCourses(token) {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-  
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_API_BASE_URL environment variable is not set');
-  }
-  
-  const response = await fetch(`${baseUrl}/api/v1/courses`, {
-    method: 'GET',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses`, {
+    headers: { 'Authorization': `Bearer ${token}` },
   });
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch courses: ${response.status} ${response.statusText}`);
-  }
-
-  return response.json();
+  return handleResponse(response, 'Failed to fetch courses');
 }
 
 export async function fetchCourse(courseId, token) {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-
-  if (!baseUrl) {
-    throw new Error(
-      "NEXT_PUBLIC_API_BASE_URL environment variable is not set"
-    );
-  }
-
-  const response = await fetch(`${baseUrl}/api/v1/courses/${courseId}`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses/${courseId}`, {
+    headers: { 'Authorization': `Bearer ${token}` },
   });
 
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch course: ${response.status} ${response.statusText}`
-    );
-  }
-
-  return response.json();
+  return handleResponse(response, 'Failed to fetch course');
 }
 
 export async function deleteCourse(courseId, token) {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-  
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_API_BASE_URL environment variable is not set');
-  }
-  
-  const response = await fetch(`${baseUrl}/api/v1/courses/${courseId}`, {
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses/${courseId}`, {
     method: 'DELETE',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Authorization': `Bearer ${token}` },
   });
 
-  if (!response.ok) {
-    throw new Error(`Failed to delete course: ${response.status} ${response.statusText}`);
-  }
-
-  return response.json();
+  return handleResponse(response, 'Failed to delete course');
 }
 
 export async function updateCourse(courseId, courseData, token) {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_API_BASE_URL environment variable is not set');
-  }
-
-  const response = await fetch(`${baseUrl}/api/v1/courses/${courseId}`, {
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses/${courseId}`, {
     method: 'PUT',
     headers: {
       'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
     },
-    body: JSON.stringify(courseData)
+    body: JSON.stringify(courseData),
   });
 
-  if (!response.ok) {
-    let errorMessage = `Failed to update course: ${response.status} ${response.statusText}`;
-
-    let errorResponse = null;
-    try {
-      errorResponse = await response.json();
-
-      if (errorResponse.detail) {
-        let detailMessage = '';
-
-        if (Array.isArray(errorResponse.detail)) {
-          const messages = errorResponse.detail.map(item =>
-            item.msg || `${item.loc?.join('.')}: ${item.type}`
-          );
-          detailMessage = ` - ${messages.join('; ')}`;
-        } else {
-          detailMessage = ` - ${errorResponse.detail}`;
-        }
-
-        errorMessage += detailMessage;
-      }
-    } catch {
-      // If we can't parse the JSON, keep the generic message
-    }
-
-    const error = new Error(errorMessage);
-    error.status = response.status;
-
-    if (errorResponse && errorResponse.detail) {
-      error.detail = errorResponse.detail;
-    }
-
-    throw error;
-  }
-
-  return response.json();
+  return handleResponse(response, 'Failed to update course');
 }
 
 export async function createCourse(courseData, token) {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
-  
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_API_BASE_URL environment variable is not set');
-  }
-  
-  const response = await fetch(`${baseUrl}/api/v1/courses`, {
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
     },
-    body: JSON.stringify(courseData)
+    body: JSON.stringify(courseData),
   });
 
-  if (!response.ok) {
-    let errorMessage = `Failed to create course: ${response.status} ${response.statusText}`;
-    
-    let errorResponse = null;
-    try {
-      errorResponse = await response.json();
-      
-      if (errorResponse.detail) {
-        let detailMessage = '';
-        
-        if (Array.isArray(errorResponse.detail)) {
-          // Handle validation errors - extract meaningful messages
-          const messages = errorResponse.detail.map(item => 
-            item.msg || `${item.loc?.join('.')}: ${item.type}`
-          );
-          detailMessage = ` - ${messages.join('; ')}`;
-        } else {
-          // Handle string details
-          detailMessage = ` - ${errorResponse.detail}`;
-        }
-        
-        errorMessage += detailMessage;
-      }
-    } catch {
-      // If we can't parse the JSON, keep the generic message
-    }
-    
-    const error = new Error(errorMessage);
-    error.status = response.status;
-    
-    if (errorResponse && errorResponse.detail) {
-      error.detail = errorResponse.detail;
-    }
-    
-    throw error;
-  }
+  return handleResponse(response, 'Failed to create course');
+}
 
-  return response.json();
+// Upload a syllabus and get back a draft { course, grading_categories, assignments }.
+// Nothing is saved on the backend.
+export async function extractSyllabus(file, token) {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses/syllabus/extract`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}` },
+    body: formData,
+  });
+
+  return handleResponse(response, 'Failed to read syllabus');
+}
+
+// Create the course, its syllabus material, grading categories and assignments
+// from the reviewed draft in one request.
+export async function createCourseFromSyllabus(file, payload, token) {
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('payload', JSON.stringify(payload));
+
+  const response = await fetch(`${baseUrlOrThrow()}/api/v1/courses/from-syllabus`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}` },
+    body: formData,
+  });
+
+  return handleResponse(response, 'Failed to create course');
 }

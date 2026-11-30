@@ -11,7 +11,9 @@ const nextConfig = {
     'localhost',
     'localhost:3000',
     'lenovo',
-    'lenovo:3000'
+    'lenovo:3000',
+    'envy-1',
+    'envy-1:3000'
   ]
 };
 

@@ -38,7 +38,7 @@ if pgrep -f "uvicorn app.main:app" >/dev/null 2>&1; then
   echo "==> Backend already running - skipping"
 else
   echo "==> Starting backend (uvicorn) on :8000"
-  (cd backend && nohup .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 > "$LOG_DIR/backend.log" 2>&1 &)
+  (cd backend && DEV_CORS_ORIGINS="http://envy-1:3000" nohup .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000 > "$LOG_DIR/backend.log" 2>&1 &)
 fi
 
 if pgrep -f "node .*next dev" >/dev/null 2>&1 || pgrep -f "next-server" >/dev/null 2>&1; then

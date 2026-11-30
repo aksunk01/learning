@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -8,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { PlusIcon, BookOpenIcon, ListChecksIcon, UploadIcon, CalendarPlusIcon } from "lucide-react";
+import { PlusIcon, BookOpenIcon, FileTextIcon, ListChecksIcon, UploadIcon, CalendarPlusIcon } from "lucide-react";
 import { CreateCourseDialog } from "@/components/courses/create-course-dialog";
 import { CreateAssignmentDialog } from "@/components/assignments/create-assignment-dialog";
 import { UploadCourseMaterialDialog } from "@/components/courses/upload-course-material-dialog";
@@ -26,6 +27,7 @@ export function AddMenu({
   onMaterialUploaded,
   onEventCreated,
 }) {
+  const router = useRouter();
   const [activeDialog, setActiveDialog] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeTimeoutRef = useRef(null);
@@ -61,6 +63,10 @@ export function AddMenu({
           <DropdownMenuItem onClick={() => setActiveDialog("course")}>
             <BookOpenIcon className="mr-2 h-4 w-4" />
             Add Course
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push("/courses/new")}>
+            <FileTextIcon className="mr-2 h-4 w-4" />
+            Add Course from Syllabus
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setActiveDialog("assignment")}>
             <ListChecksIcon className="mr-2 h-4 w-4" />
