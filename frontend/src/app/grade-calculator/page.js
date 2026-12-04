@@ -299,7 +299,6 @@ export default function GradeCalculatorPage() {
                           type="number"
                           placeholder="remaining"
                           value={row.score}
-                          disabled={hasAssignments}
                           onChange={(e) => handleRowChange(row.id, "score", e.target.value)}
                         />
                       </div>
