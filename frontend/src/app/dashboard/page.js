@@ -465,13 +465,14 @@ export default function DashboardPage() {
             Your academic overview and upcoming work
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 rounded-lg border p-1">
           <AddMenu
             token={token}
             onCourseCreated={() => loadDashboardData({ silent: true })}
             onAssignmentCreated={() => loadDashboardData({ silent: true })}
             onMaterialUploaded={() => loadDashboardData({ silent: true })}
           />
+          <div className="h-5 w-px bg-border" />
           <PlannerToggleButton onClick={() => setPlannerOpen(true)} />
         </div>
       </div>

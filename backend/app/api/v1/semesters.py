@@ -15,12 +15,31 @@ router = APIRouter(
 )
 
 
+def validate_semester_name_unique(name: str, db: Session, user_id: UUID) -> None:
+    existing = (
+        db.query(Semester)
+        .filter(
+            Semester.user_id == user_id,
+            Semester.name.ilike(name.strip()),
+        )
+        .first()
+    )
+
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f'You already have a semester named "{existing.name}"',
+        )
+
+
 @router.post(
     "",
     response_model=SemesterResponse,
     status_code=status.HTTP_201_CREATED
 )
 def create_semester(semester_data: SemesterCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    validate_semester_name_unique(semester_data.name, db, current_user.id)
+
     semester = Semester(
         name=semester_data.name,
         start_date=semester_data.start_date,

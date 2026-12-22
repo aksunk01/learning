@@ -71,18 +71,8 @@ export function AppDock() {
           expanded ? "w-56" : "w-14"
         }`}
       >
-        {/* Top - account, expand/collapse toggle */}
+        {/* Top - expand/collapse toggle */}
         <div className="flex flex-col gap-2 px-2">
-          <Link
-            href={ACCOUNT_ITEM.href}
-            aria-label={ACCOUNT_ITEM.label}
-            aria-current={ACCOUNT_ITEM.match(pathname) ? "page" : undefined}
-            className={rowClass(ACCOUNT_ITEM.match(pathname))}
-          >
-            <ACCOUNT_ITEM.icon className={iconClass()} />
-            {renderLabel(ACCOUNT_ITEM.label)}
-          </Link>
-
           <button
             type="button"
             aria-label={expanded ? "Collapse navigation" : "Expand navigation"}
@@ -112,6 +102,16 @@ export function AppDock() {
                 </Link>
               );
             })}
+
+            <Link
+              href={ACCOUNT_ITEM.href}
+              aria-label={ACCOUNT_ITEM.label}
+              aria-current={ACCOUNT_ITEM.match(pathname) ? "page" : undefined}
+              className={rowClass(ACCOUNT_ITEM.match(pathname))}
+            >
+              <ACCOUNT_ITEM.icon className={iconClass()} />
+              {renderLabel(ACCOUNT_ITEM.label)}
+            </Link>
 
             <button
               type="button"

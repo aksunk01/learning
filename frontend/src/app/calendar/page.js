@@ -9,7 +9,6 @@ import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
 import { DEFAULT_COURSE_COLOR, DEFAULT_EVENT_COLOR, hexToRgba, courseAccentColor } from "@/lib/colors";
 import { buildCourseMeetingsByDay } from "@/lib/course-schedule";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { AddMenu } from "@/components/navigation/add-menu";
 import { WeekView } from "@/components/calendar/week-view";
 import { EditEventDialog } from "@/components/calendar/edit-event-dialog";
@@ -246,7 +245,6 @@ export default function CalendarPage() {
             onMaterialUploaded={() => loadAssignments({ silent: true })}
             onEventCreated={() => loadAssignments({ silent: true })}
           />
-          <ThemeToggle />
         </div>
       </div>
 
