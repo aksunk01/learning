@@ -232,6 +232,11 @@ export default function DashboardPage() {
     };
   }, [token]);
 
+  const handleToggleFavorite = async (semesterId) => {
+    await setFavoriteSemester(semesterId);
+    setSelectedSemesterId(semesterId);
+  };
+
   // Helper function to get course name by ID
   const getCourseName = (courseId) => {
     if (!course_summaries) return null;
@@ -457,7 +462,7 @@ export default function DashboardPage() {
               )
             }
             favoriteSemesterId={favoriteSemesterId}
-            onToggleFavorite={setFavoriteSemester}
+            onToggleFavorite={handleToggleFavorite}
           />
           <p className="text-muted-foreground mt-2">
             Your academic overview and upcoming work
