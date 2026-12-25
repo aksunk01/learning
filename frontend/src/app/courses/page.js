@@ -92,6 +92,11 @@ export default function CoursesPage() {
     setSelectedSemesterId((current) => current ?? favoriteSemesterId ?? null);
   }, [favoriteSemesterId]);
 
+  const handleToggleFavorite = async (semesterId) => {
+    await setFavoriteSemester(semesterId);
+    setSelectedSemesterId(semesterId);
+  };
+
   const handleCourseCreated = (createdCourse) => {
     setCourses((currentCourses) => [...currentCourses, createdCourse]);
   };
@@ -271,7 +276,7 @@ export default function CoursesPage() {
             value={selectedSemesterId}
             onChange={setSelectedSemesterId}
             favoriteSemesterId={favoriteSemesterId}
-            onToggleFavorite={setFavoriteSemester}
+            onToggleFavorite={handleToggleFavorite}
           />
           <p className="text-muted-foreground mt-2">
             Manage your academic courses
