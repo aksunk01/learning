@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/assignment-subtasks-api";
 import { CompleteTimeDialog } from "@/components/planner/complete-time-dialog";
 
-export function AssignmentSubtasksCard({ assignmentId }) {
+export function AssignmentSubtasksCard({ assignmentId, generateActionRef, onGeneratingChange }) {
   const [subtasks, setSubtasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,7 +53,7 @@ export function AssignmentSubtasksCard({ assignmentId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assignmentId]);
 
-  const handleGenerate = async () => {
+  const handleGenerate = useCallback(async () => {
     setGenerating(true);
     setError("");
     try {
@@ -66,7 +66,20 @@ export function AssignmentSubtasksCard({ assignmentId }) {
     } finally {
       setGenerating(false);
     }
-  };
+  }, [assignmentId]);
+
+  // Exposes handleGenerate to the parent (e.g. for the wheel's "Generate
+  // Subtasks" action). handleGenerate is wrapped in useCallback above so
+  // this effect only re-fires when assignmentId actually changes, not every
+  // render - reporting an unstable function reference up through an effect
+  // would otherwise re-fire every render and loop.
+  useEffect(() => {
+    if (generateActionRef) generateActionRef.current = handleGenerate;
+  }, [generateActionRef, handleGenerate]);
+
+  useEffect(() => {
+    onGeneratingChange?.(generating);
+  }, [generating, onGeneratingChange]);
 
   const updateSuggestion = (index, field, value) => {
     setSuggestions((current) =>

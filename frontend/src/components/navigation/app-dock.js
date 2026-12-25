@@ -11,10 +11,14 @@ import {
   UserIcon,
   ChevronsRightIcon,
   CalculatorIcon,
+  PieChartIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { ActionWheel } from "@/components/action-wheel/action-wheel";
+import { useWheelActivationShortcut } from "@/components/action-wheel/use-wheel-activation-shortcut";
+import { useActionWheelPreferences } from "@/components/providers/action-wheel-preferences-provider";
 
-const MAIN_NAV_ITEMS = [
+export const MAIN_NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: HomeIcon, match: (p) => p === "/dashboard" },
   { href: "/courses", label: "Courses", icon: BookOpenIcon, match: (p) => p === "/courses" || p.startsWith("/courses/") },
   { href: "/calendar", label: "Calendar", icon: CalendarIcon, match: (p) => p === "/calendar" },
@@ -35,6 +39,74 @@ export function AppDock() {
     localStorage.removeItem("access_token");
     router.push("/");
   };
+
+  const { preferences } = useActionWheelPreferences();
+  const [wheelOpen, setWheelOpen] = useState(false);
+  const [openedVia, setOpenedVia] = useState("pointer");
+  const desktopTriggerRef = useRef(null);
+  const mobileTriggerRef = useRef(null);
+  const anchorRef = useRef(null);
+  const closeTimeoutRef = useRef(null);
+
+  const openWheel = useCallback((via, anchorEl) => {
+    clearTimeout(closeTimeoutRef.current);
+    anchorRef.current = anchorEl;
+    setOpenedVia(via);
+    setWheelOpen(true);
+  }, []);
+
+  const scheduleClose = useCallback(() => {
+    clearTimeout(closeTimeoutRef.current);
+    closeTimeoutRef.current = setTimeout(() => setWheelOpen(false), 200);
+  }, []);
+
+  const cancelScheduledClose = useCallback(() => {
+    clearTimeout(closeTimeoutRef.current);
+  }, []);
+
+  const closeWheel = useCallback(() => {
+    clearTimeout(closeTimeoutRef.current);
+    setWheelOpen(false);
+  }, []);
+
+  const handleTriggerClick = () => {
+    if (wheelOpen) {
+      closeWheel();
+      return;
+    }
+    const anchorEl = window.innerWidth < 768 ? mobileTriggerRef.current : desktopTriggerRef.current;
+    openWheel("click", anchorEl);
+  };
+
+  const handleTriggerMouseEnter = (triggerEl) => {
+    if (preferences.activation !== "hover") return;
+    openWheel("hover", triggerEl);
+  };
+
+  const handleTriggerMouseLeave = () => {
+    if (preferences.activation !== "hover" || openedVia !== "hover") return;
+    scheduleClose();
+  };
+
+  const handleWheelPointerEnter = () => {
+    if (openedVia === "hover") cancelScheduledClose();
+  };
+
+  const handleWheelPointerLeave = () => {
+    if (openedVia === "hover") scheduleClose();
+  };
+
+  useWheelActivationShortcut(
+    preferences.shortcut,
+    useCallback(() => {
+      if (wheelOpen) {
+        closeWheel();
+        return;
+      }
+      const anchorEl = window.innerWidth < 768 ? mobileTriggerRef.current : desktopTriggerRef.current;
+      openWheel("keyboard", anchorEl);
+    }, [wheelOpen, closeWheel, openWheel])
+  );
 
   const isFullScreenViewer = /^\/courses\/[^/]+\/materials\/[^/]+$/.test(pathname);
 
@@ -103,6 +175,26 @@ export function AppDock() {
               );
             })}
 
+            <div className="my-1 h-px w-full bg-border" aria-hidden="true" />
+
+            <button
+              ref={desktopTriggerRef}
+              type="button"
+              aria-label="Quick actions"
+              aria-haspopup="true"
+              aria-expanded={wheelOpen}
+              onClick={handleTriggerClick}
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseEnter={() => handleTriggerMouseEnter(desktopTriggerRef.current)}
+              onMouseLeave={handleTriggerMouseLeave}
+              className={rowClass(wheelOpen)}
+            >
+              <PieChartIcon className={iconClass()} />
+              {renderLabel("Quick Actions")}
+            </button>
+
+            <div className="my-1 h-px w-full bg-border" aria-hidden="true" />
+
             <Link
               href={ACCOUNT_ITEM.href}
               aria-label={ACCOUNT_ITEM.label}
@@ -151,6 +243,23 @@ export function AppDock() {
         })}
 
         <button
+          ref={mobileTriggerRef}
+          type="button"
+          aria-label="Quick actions"
+          aria-haspopup="true"
+          aria-expanded={wheelOpen}
+          onClick={handleTriggerClick}
+          onPointerDown={(e) => e.stopPropagation()}
+          className={`rounded-md p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+            wheelOpen
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          }`}
+        >
+          <PieChartIcon className="h-5 w-5" />
+        </button>
+
+        <button
           aria-label="Log out"
           onClick={handleLogout}
           className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -158,6 +267,16 @@ export function AppDock() {
           <LogOutIcon className="h-5 w-5" />
         </button>
       </div>
+
+      <ActionWheel
+        open={wheelOpen}
+        openedVia={openedVia === "keyboard" ? "keyboard" : "pointer"}
+        anchorRef={anchorRef}
+        onClose={closeWheel}
+        onActionExecuted={closeWheel}
+        onPointerEnter={handleWheelPointerEnter}
+        onPointerLeave={handleWheelPointerLeave}
+      />
     </>
   );
 }

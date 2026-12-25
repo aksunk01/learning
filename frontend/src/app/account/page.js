@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
 import { useKanbanColumns } from "@/components/providers/kanban-columns-provider";
+import ActionWheelSettings from "@/components/account/action-wheel-settings";
 import {
   SunIcon,
   MoonIcon,
@@ -101,6 +102,7 @@ const NAV_SECTIONS = [
   { id: "dashboard-layout", label: "Dashboard layout" },
   { id: "planner", label: "Daily planner" },
   { id: "kanban-columns", label: "Kanban columns" },
+  { id: "action-wheel", label: "Action Wheel" },
   { id: "semesters", label: "Semesters" },
   { id: "security", label: "Password" },
 ];
@@ -570,6 +572,15 @@ export default function AccountPage() {
                 );
               })}
             </ul>
+          </section>
+
+          {/* Action Wheel */}
+          <section id="action-wheel" ref={registerSection("action-wheel")} className="py-10 scroll-mt-6">
+            <h2 className="text-base font-semibold mb-1">Action Wheel</h2>
+            <p className="text-sm text-muted-foreground mb-6">
+              Customize the radial quick-action wheel: segments, assignments, and shortcut
+            </p>
+            <ActionWheelSettings />
           </section>
 
           {/* Semesters */}

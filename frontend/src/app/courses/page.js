@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { fetchCourses, deleteCourse } from "@/lib/courses-api";
-import { AddMenu } from "@/components/navigation/add-menu";
+import { useAddMenuActions } from "@/components/navigation/use-add-menu-actions";
+import { useWheelActions } from "@/components/providers/action-wheel-provider";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import { EditCourseDialog } from "@/components/courses/edit-course-dialog";
 import { SemesterHeading } from "@/components/semesters/semester-heading";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,8 +32,16 @@ import Link from "next/link";
 import { DEFAULT_COURSE_COLOR, courseGlowStyle } from "@/lib/colors";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
 
+const COURSES_ADD_MENU_CATALOG_IDS = {
+  addCourse: "courses:add-course",
+  addAssignment: "courses:add-assignment",
+  uploadDocument: "courses:upload-document",
+  addEvent: "courses:add-event",
+};
+
 export default function CoursesPage() {
   const { intensityFactor } = useColorIntensity();
+  const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
   const [courses, setCourses] = useState([]);
   const [selectedSemesterId, setSelectedSemesterId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -77,6 +87,10 @@ export default function CoursesPage() {
 
     fetchCoursesData();
   }, [router]);
+
+  useEffect(() => {
+    setSelectedSemesterId((current) => current ?? favoriteSemesterId ?? null);
+  }, [favoriteSemesterId]);
 
   const handleCourseCreated = (createdCourse) => {
     setCourses((currentCourses) => [...currentCourses, createdCourse]);
@@ -151,6 +165,13 @@ export default function CoursesPage() {
 
     return [...filtered].sort((a, b) => a.code.localeCompare(b.code));
   }, [courses, selectedSemesterId]);
+
+  const { actions: addMenuActions, dialogs: addMenuDialogs } = useAddMenuActions({
+    token,
+    onCourseCreated: handleCourseCreated,
+    catalogIds: COURSES_ADD_MENU_CATALOG_IDS,
+  });
+  useWheelActions("courses", addMenuActions);
 
   if (isLoading) {
     return (
@@ -249,18 +270,15 @@ export default function CoursesPage() {
             token={token}
             value={selectedSemesterId}
             onChange={setSelectedSemesterId}
+            favoriteSemesterId={favoriteSemesterId}
+            onToggleFavorite={setFavoriteSemester}
           />
           <p className="text-muted-foreground mt-2">
             Manage your academic courses
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <AddMenu
-            token={token}
-            onCourseCreated={handleCourseCreated}
-          />
-        </div>
       </div>
+      {addMenuDialogs}
 
       {visibleCourses && visibleCourses.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
