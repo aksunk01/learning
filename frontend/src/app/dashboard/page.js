@@ -1,16 +1,14 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { SemesterHeading } from "@/components/semesters/semester-heading";
 import { SemesterProgress } from "@/components/semester-progress";
-import { ListChecksIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchDashboard } from "@/lib/dashboard-api";
 import { fetchSemesters } from "@/lib/semesters-api";
 import { fetchCourses } from "@/lib/courses-api";
 import { fetchAssignmentsInRange } from "@/lib/assignments-api";
-import { getCurrentUser, updateProfile } from "@/lib/auth-api";
+import { getCurrentUser } from "@/lib/auth-api";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
@@ -21,7 +19,9 @@ import { StandardDashboard } from "@/components/dashboard/standard-dashboard";
 import { CompactDashboard } from "@/components/dashboard/compact-dashboard";
 import { BoardDashboard } from "@/components/dashboard/board-dashboard";
 import { KanbanDashboard } from "@/components/dashboard/kanban-dashboard";
-import { AddMenu } from "@/components/navigation/add-menu";
+import { useAddMenuActions } from "@/components/navigation/use-add-menu-actions";
+import { useWheelActions } from "@/components/providers/action-wheel-provider";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import { DayScheduleSidebar } from "@/components/dashboard/day-schedule-sidebar";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
 
@@ -32,13 +32,12 @@ const DASHBOARD_LAYOUTS = {
   kanban: KanbanDashboard,
 };
 
-function PlannerToggleButton({ onClick }) {
-  return (
-    <Button variant="ghost" size="icon" aria-label="Planner" onClick={onClick}>
-      <ListChecksIcon className="h-5 w-5" />
-    </Button>
-  );
-}
+const DASHBOARD_ADD_MENU_CATALOG_IDS = {
+  addCourse: "dashboard:add-course",
+  addAssignment: "dashboard:add-assignment",
+  uploadDocument: "dashboard:upload-document",
+  addEvent: "dashboard:add-event",
+};
 
 export default function DashboardPage() {
   const { intensityFactor } = useColorIntensity();
@@ -54,7 +53,7 @@ export default function DashboardPage() {
   const [courses, setCourses] = useState([]);
   const [todayAssignments, setTodayAssignments] = useState([]);
   const [layout, setLayout] = useState("standard");
-  const [favoriteSemesterId, setFavoriteSemesterId] = useState(null);
+  const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
   const [userLoaded, setUserLoaded] = useState(false);
   const [mainColumnHeight, setMainColumnHeight] = useState(null);
   const mainColumnObserverRef = useRef(null);
@@ -131,6 +130,21 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, selectedSemesterId, userLoaded]);
 
+  const { actions: addMenuActions, dialogs: addMenuDialogs } = useAddMenuActions({
+    token,
+    onCourseCreated: () => loadDashboardData({ silent: true }),
+    onAssignmentCreated: () => loadDashboardData({ silent: true }),
+    onMaterialUploaded: () => loadDashboardData({ silent: true }),
+    onEventCreated: () => loadDashboardData({ silent: true }),
+    catalogIds: DASHBOARD_ADD_MENU_CATALOG_IDS,
+  });
+
+  const wheelActions = useMemo(
+    () => [...addMenuActions, { id: "dashboard:view-planner", execute: () => setPlannerOpen(true) }],
+    [addMenuActions]
+  );
+  useWheelActions("dashboard", wheelActions);
+
   useEffect(() => {
     if (!token) return;
 
@@ -204,7 +218,6 @@ export default function DashboardPage() {
       .then((user) => {
         if (isCancelled) return;
         if (user?.dashboard_layout) setLayout(user.dashboard_layout);
-        setFavoriteSemesterId(user?.favorite_semester_id ?? null);
         setSelectedSemesterId((current) => current ?? user?.favorite_semester_id ?? null);
       })
       .catch(() => {
@@ -218,17 +231,6 @@ export default function DashboardPage() {
       isCancelled = true;
     };
   }, [token]);
-
-  const handleToggleFavorite = async (semesterId) => {
-    if (!token) return;
-
-    try {
-      const updated = await updateProfile(token, { favorite_semester_id: semesterId });
-      setFavoriteSemesterId(updated.favorite_semester_id ?? null);
-    } catch {
-      // Favorite star just doesn't update if this fails
-    }
-  };
 
   // Helper function to get course name by ID
   const getCourseName = (courseId) => {
@@ -285,9 +287,6 @@ export default function DashboardPage() {
             <p className="text-muted-foreground mt-2">
               Your academic overview and upcoming work
             </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <PlannerToggleButton onClick={() => setPlannerOpen(true)} />
           </div>
         </div>
 
@@ -397,6 +396,7 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
         <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+        {addMenuDialogs}
       </div>
     );
   }
@@ -411,12 +411,10 @@ export default function DashboardPage() {
               Your academic overview and upcoming work
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <PlannerToggleButton onClick={() => setPlannerOpen(true)} />
-          </div>
         </div>
         <div className="text-destructive">{error}</div>
         <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+        {addMenuDialogs}
       </div>
     );
   }
@@ -459,20 +457,11 @@ export default function DashboardPage() {
               )
             }
             favoriteSemesterId={favoriteSemesterId}
-            onToggleFavorite={handleToggleFavorite}
+            onToggleFavorite={setFavoriteSemester}
           />
           <p className="text-muted-foreground mt-2">
             Your academic overview and upcoming work
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <AddMenu
-            token={token}
-            onCourseCreated={() => loadDashboardData({ silent: true })}
-            onAssignmentCreated={() => loadDashboardData({ silent: true })}
-            onMaterialUploaded={() => loadDashboardData({ silent: true })}
-          />
-          <PlannerToggleButton onClick={() => setPlannerOpen(true)} />
         </div>
       </div>
 
@@ -517,6 +506,7 @@ export default function DashboardPage() {
       </div>
 
       <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+      {addMenuDialogs}
     </div>
   );
 }

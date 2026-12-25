@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -17,7 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ChevronDownIcon, PencilIcon, StarIcon } from "lucide-react";
+import { ChevronDownIcon, PencilIcon, PlusIcon, StarIcon } from "lucide-react";
 import { fetchSemesters, updateSemester } from "@/lib/semesters-api";
 
 export function SemesterHeading({
@@ -36,6 +38,7 @@ export function SemesterHeading({
   const [editEndDate, setEditEndDate] = useState("");
   const [editError, setEditError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     if (!token) return;
@@ -163,6 +166,11 @@ export function SemesterHeading({
               </DropdownMenuItem>
             );
           })}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => router.push("/semesters/new")}>
+            <PlusIcon className="mr-2 h-4 w-4" />
+            New Semester
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 

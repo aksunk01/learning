@@ -17,11 +17,19 @@ import { UploadIcon } from "lucide-react";
 import { fetchAssignment, linkAssignmentMaterials } from "@/lib/assignments-api";
 import { fetchCourseMaterials } from "@/lib/course-materials-api";
 import { UploadCourseMaterialDialog } from "@/components/courses/upload-course-material-dialog";
+import { useControlledOpen } from "@/hooks/use-controlled-open";
 
 // Lets the user either pick an already-uploaded course material or upload a
 // new one, then links it to `assignment`. Uploading auto-links the result.
-export function LinkMaterialDialog({ assignment, token, onLinked }) {
-  const [open, setOpen] = useState(false);
+export function LinkMaterialDialog({
+  assignment,
+  token,
+  onLinked,
+  open: openProp,
+  onOpenChange: onOpenChangeProp,
+  trigger,
+}) {
+  const [open, setOpen] = useControlledOpen(openProp, onOpenChangeProp);
   const [courseMaterials, setCourseMaterials] = useState([]);
   const [materialsLoading, setMaterialsLoading] = useState(false);
   const [materialsError, setMaterialsError] = useState("");
@@ -113,9 +121,11 @@ export function LinkMaterialDialog({ assignment, token, onLinked }) {
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm">+ Link Material</Button>
-      </DialogTrigger>
+      {trigger !== null && (
+        <DialogTrigger asChild>
+          {trigger || <Button variant="outline" size="sm">+ Link Material</Button>}
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Link Material</DialogTitle>

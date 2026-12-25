@@ -4,13 +4,25 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { getCurrentUser, updateProfile, changePassword } from "@/lib/auth-api";
+import { fetchSemesters, deleteSemester } from "@/lib/semesters-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Slider } from "@/components/ui/slider";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
 import { useKanbanColumns } from "@/components/providers/kanban-columns-provider";
+import ActionWheelSettings from "@/components/account/action-wheel-settings";
 import {
   SunIcon,
   MoonIcon,
@@ -28,6 +40,7 @@ import {
   Loader2Icon,
   EyeIcon,
   EyeOffIcon,
+  Trash2Icon,
 } from "lucide-react";
 
 const THEME_OPTIONS = [
@@ -89,6 +102,8 @@ const NAV_SECTIONS = [
   { id: "dashboard-layout", label: "Dashboard layout" },
   { id: "planner", label: "Daily planner" },
   { id: "kanban-columns", label: "Kanban columns" },
+  { id: "action-wheel", label: "Action Wheel" },
+  { id: "semesters", label: "Semesters" },
   { id: "security", label: "Password" },
 ];
 
@@ -124,6 +139,13 @@ export default function AccountPage() {
   const [passwordError, setPasswordError] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
 
+  const [semesters, setSemesters] = useState([]);
+  const [semestersLoading, setSemestersLoading] = useState(true);
+  const [semesterToDelete, setSemesterToDelete] = useState(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingSemesterId, setDeletingSemesterId] = useState(null);
+  const [semesterDeleteError, setSemesterDeleteError] = useState("");
+
   useEffect(() => {
     const storedToken = localStorage.getItem("access_token");
 
@@ -149,6 +171,15 @@ export default function AccountPage() {
       })
       .finally(() => setIsLoading(false));
   }, [router]);
+
+  useEffect(() => {
+    if (!token) return;
+
+    fetchSemesters(token)
+      .then(setSemesters)
+      .catch(() => {})
+      .finally(() => setSemestersLoading(false));
+  }, [token]);
 
   useEffect(() => {
     const OFFSET = 100;
@@ -255,6 +286,42 @@ export default function AccountPage() {
       setPasswordError(err.message);
     } finally {
       setPasswordSaving(false);
+    }
+  };
+
+  const confirmDeleteSemester = (semester) => {
+    setSemesterToDelete(semester);
+    setSemesterDeleteError("");
+    setDeleteDialogOpen(true);
+  };
+
+  const handleCancelDeleteSemester = (open) => {
+    if (!deletingSemesterId) {
+      setDeleteDialogOpen(open);
+      if (!open) {
+        setSemesterToDelete(null);
+        setSemesterDeleteError("");
+      }
+    }
+  };
+
+  const handleDeleteSemester = async () => {
+    if (!semesterToDelete) return;
+
+    const semester = semesterToDelete;
+    setDeletingSemesterId(semester.id);
+
+    try {
+      await deleteSemester(semester.id, token);
+
+      setSemesters((current) => current.filter((item) => item.id !== semester.id));
+      setDeleteDialogOpen(false);
+      setSemesterToDelete(null);
+      setSemesterDeleteError("");
+    } catch (err) {
+      setSemesterDeleteError(err.message || "Failed to delete semester");
+    } finally {
+      setDeletingSemesterId(null);
     }
   };
 
@@ -505,6 +572,81 @@ export default function AccountPage() {
                 );
               })}
             </ul>
+          </section>
+
+          {/* Action Wheel */}
+          <section id="action-wheel" ref={registerSection("action-wheel")} className="py-10 scroll-mt-6">
+            <h2 className="text-base font-semibold mb-1">Action Wheel</h2>
+            <p className="text-sm text-muted-foreground mb-6">
+              Customize the radial quick-action wheel: segments, assignments, and shortcut
+            </p>
+            <ActionWheelSettings />
+          </section>
+
+          {/* Semesters */}
+          <section id="semesters" ref={registerSection("semesters")} className="py-10 scroll-mt-6">
+            <h2 className="text-base font-semibold mb-1">Semesters</h2>
+            <p className="text-sm text-muted-foreground mb-6">
+              Delete a semester you no longer need. Courses in it are kept and simply become
+              unassigned - they are not deleted.
+            </p>
+
+            <AlertDialog open={deleteDialogOpen} onOpenChange={handleCancelDeleteSemester}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete semester?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Delete &quot;{semesterToDelete?.name}&quot;?
+                    <br />
+                    Its courses will be kept but unassigned from this semester.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                {semesterDeleteError && (
+                  <div className="text-destructive text-sm mb-2">{semesterDeleteError}</div>
+                )}
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={deletingSemesterId === semesterToDelete?.id}>
+                    Cancel
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={(event) => {
+                      event.preventDefault();
+                      handleDeleteSemester();
+                    }}
+                    disabled={deletingSemesterId === semesterToDelete?.id}
+                  >
+                    {deletingSemesterId === semesterToDelete?.id ? "Deleting..." : "Delete"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            {semestersLoading ? (
+              <Skeleton className="h-24 w-full max-w-sm" />
+            ) : semesters.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No semesters yet.</p>
+            ) : (
+              <ul className="max-w-sm space-y-2">
+                {semesters.map((semester) => (
+                  <li
+                    key={semester.id}
+                    className="flex items-center gap-3 rounded-lg border bg-background p-3 text-sm"
+                  >
+                    <span className="font-medium flex-1 truncate">{semester.name}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                      onClick={() => confirmDeleteSemester(semester)}
+                    >
+                      <Trash2Icon className="h-4 w-4" />
+                      <span className="sr-only">Delete {semester.name}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           {/* Security */}

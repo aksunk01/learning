@@ -6,6 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 AGENTS.md (imported above) is the primary rulebook for this repo: scope control, Git safety, backend/frontend conventions, auth/ownership rules, and the Course schedule JSONB design. Read it in full. This file adds concrete commands and cross-file architecture notes that AGENTS.md doesn't cover.
 
+- Prefer native Read, Grep, and Glob tools for repository exploration.
+- Use native Edit and Write tools for file modifications.
+- Do not use Bash, Python scripts, cat, sed, awk, or shell-based searches when a dedicated tool can accomplish the same task.
+- Reserve Bash for running tests, builds, Git operations, Docker commands, and other tasks that genuinely require terminal execution.
+- Minimize unnecessary permission requests without bypassing security controls.
+
 ## Commands
 
 ### Local dev (full stack)

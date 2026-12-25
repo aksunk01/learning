@@ -122,6 +122,46 @@ export async function updateCourse(courseId, courseData, token) {
   return response.json();
 }
 
+export async function detectCourseMetadata(courseId, token, materialId) {
+  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+
+  if (!baseUrl) {
+    throw new Error('NEXT_PUBLIC_API_BASE_URL environment variable is not set');
+  }
+
+  const query = materialId ? `?material_id=${materialId}` : '';
+
+  const response = await fetch(`${baseUrl}/api/v1/courses/${courseId}/metadata/detect${query}`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+    },
+  });
+
+  if (!response.ok) {
+    let errorMessage = `Failed to detect course metadata: ${response.status} ${response.statusText}`;
+
+    try {
+      const errorResponse = await response.json();
+      if (errorResponse.detail) {
+        errorMessage += ` - ${
+          Array.isArray(errorResponse.detail)
+            ? errorResponse.detail.map((item) => item.msg || `${item.loc?.join('.')}: ${item.type}`).join('; ')
+            : errorResponse.detail
+        }`;
+      }
+    } catch {
+      // keep the generic message
+    }
+
+    const error = new Error(errorMessage);
+    error.status = response.status;
+    throw error;
+  }
+
+  return response.json();
+}
+
 export async function createCourse(courseData, token) {
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
   

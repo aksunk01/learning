@@ -1,17 +1,15 @@
-import time
+from google.genai import types
 
-from google.genai import types, errors
-
-from app.services.gemini_client_pool import GeminiClientPool
 from app.schemas.planner_ai import (
     SubtaskSuggestionResult,
     ExplanationBatchResult,
     RecommendationPhrasing,
 )
+from app.services.gemini_client_pool import GeminiClientPool
+from app.services.gemini_retry import generate_with_fallback
 
 PLANNER_MODEL = "gemini-3.6-flash"
-
-_MAX_ATTEMPTS = 3
+FALLBACK_MODEL = "gemini-2.5-flash"
 
 
 class PlannerAIService:
@@ -27,9 +25,9 @@ class PlannerAIService:
         self.pool = GeminiClientPool()
 
     def _run_structured(self, prompt: str, system_instruction: str, response_schema, temperature: float = 0.2):
-        def call(client):
-            return client.models.generate_content(
-                model=PLANNER_MODEL,
+        def generate(model: str):
+            return self.pool.run(lambda client: client.models.generate_content(
+                model=model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     temperature=temperature,
@@ -37,22 +35,9 @@ class PlannerAIService:
                     response_schema=response_schema,
                     system_instruction=system_instruction,
                 ),
-            )
+            ))
 
-        response = None
-
-        for attempt in range(1, _MAX_ATTEMPTS + 1):
-            try:
-                response = self.pool.run(call)
-                break
-            except errors.APIError as e:
-                if e.code not in (429, 503):
-                    raise
-
-                if attempt == _MAX_ATTEMPTS:
-                    raise
-
-                time.sleep(2 ** (attempt - 1))
+        response = generate_with_fallback(generate, PLANNER_MODEL, FALLBACK_MODEL)
 
         if not response.text:
             raise ValueError("Gemini returned an empty response")

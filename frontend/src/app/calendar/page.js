@@ -9,8 +9,8 @@ import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
 import { DEFAULT_COURSE_COLOR, DEFAULT_EVENT_COLOR, hexToRgba, courseAccentColor } from "@/lib/colors";
 import { buildCourseMeetingsByDay } from "@/lib/course-schedule";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { AddMenu } from "@/components/navigation/add-menu";
+import { useAddMenuActions } from "@/components/navigation/use-add-menu-actions";
+import { useWheelActions } from "@/components/providers/action-wheel-provider";
 import { WeekView } from "@/components/calendar/week-view";
 import { EditEventDialog } from "@/components/calendar/edit-event-dialog";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,6 +20,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const CALENDAR_ADD_MENU_CATALOG_IDS = {
+  addCourse: "calendar:add-course",
+  addAssignment: "calendar:add-assignment",
+  uploadDocument: "calendar:upload-document",
+  addEvent: "calendar:add-event",
+};
 
 function startOfMonth(date) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
@@ -202,6 +209,25 @@ export default function CalendarPage() {
 
   const goToToday = () => setCursorDate(new Date());
 
+  const { actions: addMenuActions, dialogs: addMenuDialogs } = useAddMenuActions({
+    token,
+    onCourseCreated: () => loadAssignments({ silent: true }),
+    onAssignmentCreated: () => loadAssignments({ silent: true }),
+    onMaterialUploaded: () => loadAssignments({ silent: true }),
+    onEventCreated: () => loadAssignments({ silent: true }),
+    catalogIds: CALENDAR_ADD_MENU_CATALOG_IDS,
+  });
+
+  const wheelActions = useMemo(
+    () => [
+      ...addMenuActions,
+      { id: "calendar:today", execute: goToToday },
+      { id: "calendar:toggle-view", execute: () => setViewMode(viewMode === "month" ? "week" : "month") },
+    ],
+    [addMenuActions, viewMode]
+  );
+  useWheelActions("calendar", wheelActions);
+
   const handleAssignmentClick = (assignmentId) => {
     router.push(`/assignments/${assignmentId}`);
   };
@@ -237,16 +263,6 @@ export default function CalendarPage() {
           <p className="text-muted-foreground mt-2">
             Hover or tap a day to see what&apos;s due
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <AddMenu
-            token={token}
-            onCourseCreated={() => loadAssignments({ silent: true })}
-            onAssignmentCreated={() => loadAssignments({ silent: true })}
-            onMaterialUploaded={() => loadAssignments({ silent: true })}
-            onEventCreated={() => loadAssignments({ silent: true })}
-          />
-          <ThemeToggle />
         </div>
       </div>
 
@@ -556,6 +572,7 @@ export default function CalendarPage() {
         onOpenChange={setEditEventOpen}
         onChanged={handleEventChanged}
       />
+      {addMenuDialogs}
     </div>
   );
 }

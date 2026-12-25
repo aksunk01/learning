@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { CourseSelect } from "@/components/courses/course-select";
 import { fetchCourseGrade } from "@/lib/grading-api";
 import { fetchCourseAssignments } from "@/lib/assignments-api";
@@ -215,7 +214,6 @@ export default function GradeCalculatorPage() {
             See what score you need on the rest of a course to hit your target grade.
           </p>
         </div>
-        <ThemeToggle />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

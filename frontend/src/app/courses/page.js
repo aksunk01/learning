@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { fetchCourses, deleteCourse } from "@/lib/courses-api";
-import { AddMenu } from "@/components/navigation/add-menu";
+import { useAddMenuActions } from "@/components/navigation/use-add-menu-actions";
+import { useWheelActions } from "@/components/providers/action-wheel-provider";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import { EditCourseDialog } from "@/components/courses/edit-course-dialog";
 import { SemesterHeading } from "@/components/semesters/semester-heading";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,8 +32,16 @@ import Link from "next/link";
 import { DEFAULT_COURSE_COLOR, courseGlowStyle } from "@/lib/colors";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
 
+const COURSES_ADD_MENU_CATALOG_IDS = {
+  addCourse: "courses:add-course",
+  addAssignment: "courses:add-assignment",
+  uploadDocument: "courses:upload-document",
+  addEvent: "courses:add-event",
+};
+
 export default function CoursesPage() {
   const { intensityFactor } = useColorIntensity();
+  const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
   const [courses, setCourses] = useState([]);
   const [selectedSemesterId, setSelectedSemesterId] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -78,6 +87,10 @@ export default function CoursesPage() {
 
     fetchCoursesData();
   }, [router]);
+
+  useEffect(() => {
+    setSelectedSemesterId((current) => current ?? favoriteSemesterId ?? null);
+  }, [favoriteSemesterId]);
 
   const handleCourseCreated = (createdCourse) => {
     setCourses((currentCourses) => [...currentCourses, createdCourse]);
@@ -153,6 +166,13 @@ export default function CoursesPage() {
     return [...filtered].sort((a, b) => a.code.localeCompare(b.code));
   }, [courses, selectedSemesterId]);
 
+  const { actions: addMenuActions, dialogs: addMenuDialogs } = useAddMenuActions({
+    token,
+    onCourseCreated: handleCourseCreated,
+    catalogIds: COURSES_ADD_MENU_CATALOG_IDS,
+  });
+  useWheelActions("courses", addMenuActions);
+
   if (isLoading) {
     return (
       <div className="flex-1 p-6 pb-24 md:pb-6">
@@ -163,9 +183,8 @@ export default function CoursesPage() {
               Manage your academic courses
             </p>
           </div>
-          <ThemeToggle />
         </div>
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {[1, 2, 3].map((item) => (
             <Card key={item}>
@@ -196,9 +215,8 @@ export default function CoursesPage() {
               Manage your academic courses
             </p>
           </div>
-          <ThemeToggle />
         </div>
-        
+
         <div className="bg-card border rounded-lg p-6 text-center">
           <p className="text-destructive">{error}</p>
         </div>
@@ -252,19 +270,15 @@ export default function CoursesPage() {
             token={token}
             value={selectedSemesterId}
             onChange={setSelectedSemesterId}
+            favoriteSemesterId={favoriteSemesterId}
+            onToggleFavorite={setFavoriteSemester}
           />
           <p className="text-muted-foreground mt-2">
             Manage your academic courses
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <AddMenu
-            token={token}
-            onCourseCreated={handleCourseCreated}
-          />
-          <ThemeToggle />
-        </div>
       </div>
+      {addMenuDialogs}
 
       {visibleCourses && visibleCourses.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -305,12 +319,12 @@ export default function CoursesPage() {
                 </CardHeader>
                 <CardContent>
                   <p className="text-muted-foreground mb-1">Code: {course.code}</p>
-                  {course.semester && (
-                    <p className="text-muted-foreground mb-1">Semester: {course.semester.name}</p>
-                  )}
-                  {course.description && (
-                    <p className="text-muted-foreground">{course.description}</p>
-                  )}
+                  <p className="text-muted-foreground mb-1">
+                    Semester: {course.semester?.name || "Unassigned"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {course.description || "No description"}
+                  </p>
                 </CardContent>
               </Card>
             </Link>

@@ -4,6 +4,10 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { ColorIntensityProvider } from "@/components/providers/color-intensity-provider";
 import { KanbanColumnsProvider } from "@/components/providers/kanban-columns-provider";
+import { ActionWheelProvider } from "@/components/providers/action-wheel-provider";
+import { ActionWheelPreferencesProvider } from "@/components/providers/action-wheel-preferences-provider";
+import { FavoriteSemesterProvider } from "@/components/providers/favorite-semester-provider";
+import { GlobalWheelActions } from "@/components/action-wheel/global-wheel-actions";
 import { AppDock } from "@/components/navigation/app-dock";
 
 const geistSans = Geist({
@@ -44,8 +48,15 @@ export default function RootLayout({ children }) {
         >
           <ColorIntensityProvider>
             <KanbanColumnsProvider>
-              <AppDock />
-              <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+              <ActionWheelPreferencesProvider>
+                <FavoriteSemesterProvider>
+                  <ActionWheelProvider>
+                    <GlobalWheelActions />
+                    <AppDock />
+                    <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+                  </ActionWheelProvider>
+                </FavoriteSemesterProvider>
+              </ActionWheelPreferencesProvider>
             </KanbanColumnsProvider>
           </ColorIntensityProvider>
         </ThemeProvider>

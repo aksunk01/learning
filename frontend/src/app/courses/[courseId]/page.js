@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { fetchCourse } from "@/lib/courses-api";
 import { fetchCourseMaterials, processCourseMaterial } from "@/lib/course-materials-api";
@@ -38,6 +38,7 @@ import { CourseProgress } from "@/components/courses/course-progress";
 import { formatCourseSchedule } from "@/lib/course-schedule";
 import { ClockIcon } from "lucide-react";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
+import { useWheelActions } from "@/components/providers/action-wheel-provider";
 
 export default function CourseDetailsPage() {
   const { intensityFactor } = useColorIntensity();
@@ -57,6 +58,8 @@ export default function CourseDetailsPage() {
   const [editingAssignment, setEditingAssignment] = useState(null);
   const [editOpen, setEditOpen] = useState(false);
   const [editCourseOpen, setEditCourseOpen] = useState(false);
+  const [assignmentDialogOpen, setAssignmentDialogOpen] = useState(false);
+  const [materialDialogOpen, setMaterialDialogOpen] = useState(false);
 
   const params = useParams();
   const router = useRouter();
@@ -299,6 +302,16 @@ export default function CourseDetailsPage() {
       setTogglingCompletionId(null);
     }
   };
+
+  const wheelActions = useMemo(
+    () => [
+      { id: "course-detail:edit-course", execute: () => setEditCourseOpen(true) },
+      { id: "course-detail:add-assignment", execute: () => setAssignmentDialogOpen(true) },
+      { id: "course-detail:upload-document", execute: () => setMaterialDialogOpen(true) },
+    ],
+    []
+  );
+  useWheelActions("course-detail", wheelActions);
 
   if (isLoading) {
     return (
@@ -566,6 +579,8 @@ const sortedAssignments = [...assignments].sort((a, b) => {
                 courseId={courseId}
                 token={token}
                 onAssignmentCreated={handleAssignmentCreated}
+                open={assignmentDialogOpen}
+                onOpenChange={setAssignmentDialogOpen}
               />
             </div>
 
@@ -606,6 +621,8 @@ const sortedAssignments = [...assignments].sort((a, b) => {
                 courseId={courseId}
                 token={token}
                 onMaterialUploaded={handleMaterialUploaded}
+                open={materialDialogOpen}
+                onOpenChange={setMaterialDialogOpen}
               />
             </div>
             

@@ -5,10 +5,14 @@ from sqlalchemy.orm import Session
 
 from app.db.dependencies import get_db
 from app.models.course import Course
+from app.models.course_material import CourseMaterial
+from app.models.document_chunk import DocumentChunk
 from app.models.semester import Semester
 from app.models.user import User
 from app.schemas.course import CourseCreate, CourseResponse, CourseUpdate
+from app.schemas.course_extraction import CourseExtractionResult
 from app.api.auth import get_current_user
+from app.services.course_extraction import CourseMetadataExtractionService
 from app.services.storage import delete_file
 
 router = APIRouter(
@@ -169,3 +173,62 @@ def delete_course(course_id: UUID, db: Session = Depends(get_db), current_user: 
     return{
         "message": "Course and all associated materials deleted successfully"
     }
+
+
+@router.post("/{course_id}/metadata/detect", response_model=CourseExtractionResult)
+def detect_course_metadata(course_id: UUID, material_id: UUID | None = None, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    "Extract course name/code/description/schedule from a processed syllabus material, for the user to review before applying"
+
+    get_owned_course(course_id, db, current_user)
+
+    if material_id is not None:
+        material = (
+            db.query(CourseMaterial)
+            .filter(
+                CourseMaterial.id == material_id,
+                CourseMaterial.course_id == course_id
+            )
+            .first()
+        )
+
+        if not material:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course material not found")
+    else:
+        material = (
+            db.query(CourseMaterial)
+            .filter(
+                CourseMaterial.course_id == course_id,
+                CourseMaterial.material_type.ilike("syllabus")
+            )
+            .order_by(CourseMaterial.created_at.desc())
+            .first()
+        )
+
+        if not material:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No material tagged \"syllabus\" was found for this course. Upload one, or pass material_id explicitly."
+            )
+
+    if material.processing_status != "completed":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This material hasn't finished processing yet, so there is no extracted text to scan."
+        )
+
+    chunks = (
+        db.query(DocumentChunk)
+        .filter(DocumentChunk.material_id == material.id)
+        .order_by(DocumentChunk.chunk_index)
+        .all()
+    )
+
+    if not chunks:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This material has no processed text to scan."
+        )
+
+    combined_text = "\n\n---\n\n".join(chunk.content for chunk in chunks)
+
+    return CourseMetadataExtractionService().extract_course_metadata(combined_text)

@@ -1,7 +1,7 @@
 "use client";
 
 import { fetchCourse } from '@/lib/courses-api';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { fetchAssignment, unlinkAssignmentMaterial, updateAssignmentMaterial, updateAssignmentCompletion } from '@/lib/assignments-api';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +16,7 @@ import { EditAssignmentDialog } from "@/components/assignments/edit-assignment-d
 import { LinkMaterialDialog } from "@/components/assignments/link-material-dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AssignmentSubtasksCard } from "@/components/assignments/assignment-subtasks-card";
+import { useWheelActions } from "@/components/providers/action-wheel-provider";
 
 const DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -38,6 +39,7 @@ export default function AssignmentDetailPage() {
   const [makingPrimary, setMakingPrimary] = useState(null);
   const [makePrimaryError, setMakePrimaryError] = useState('');
   const [editOpen, setEditOpen] = useState(false);
+  const [linkMaterialOpen, setLinkMaterialOpen] = useState(false);
   const [isTogglingCompletion, setIsTogglingCompletion] = useState(false);
   const [completionError, setCompletionError] = useState('');
   const [viewerBlob, setViewerBlob] = useState(null);
@@ -46,7 +48,9 @@ export default function AssignmentDetailPage() {
   const [viewerLoading, setViewerLoading] = useState(false);
   const [viewerError, setViewerError] = useState('');
   const [token, setToken] = useState(null);
+  const [subtasksGenerating, setSubtasksGenerating] = useState(false);
   const docxContainerRef = useRef(null);
+  const generateSubtasksRef = useRef(null);
   const isMobile = useIsMobile();
 
   useEffect(() => {
@@ -237,6 +241,25 @@ export default function AssignmentDetailPage() {
       setIsTogglingCompletion(false);
     }
   };
+
+  const wheelActions = useMemo(
+    () => [
+      {
+        id: "assignment-detail:toggle-complete",
+        execute: handleToggleCompletion,
+        disabled: !assignment || isTogglingCompletion,
+      },
+      { id: "assignment-detail:edit-assignment", execute: () => setEditOpen(true), disabled: !assignment },
+      { id: "assignment-detail:link-material", execute: () => setLinkMaterialOpen(true), disabled: !assignment },
+      {
+        id: "assignment-detail:generate-subtasks",
+        execute: () => generateSubtasksRef.current?.(),
+        disabled: !assignment || subtasksGenerating,
+      },
+    ],
+    [assignment, isTogglingCompletion, subtasksGenerating]
+  );
+  useWheelActions("assignment-detail", wheelActions);
 
   if (loading) {
     return (
@@ -508,7 +531,11 @@ export default function AssignmentDetailPage() {
                 )}
 
                 <div className="mt-8">
-                  <AssignmentSubtasksCard assignmentId={assignment.id} />
+                  <AssignmentSubtasksCard
+                    assignmentId={assignment.id}
+                    generateActionRef={generateSubtasksRef}
+                    onGeneratingChange={setSubtasksGenerating}
+                  />
                 </div>
 
                 {/* Existing linked materials section continues here */}
@@ -523,6 +550,8 @@ export default function AssignmentDetailPage() {
                   assignment={assignment}
                   token={token}
                   onLinked={handleAssignmentUpdated}
+                  open={linkMaterialOpen}
+                  onOpenChange={setLinkMaterialOpen}
                 />
               </div>
               <div className="space-y-3">
@@ -656,6 +685,8 @@ export default function AssignmentDetailPage() {
                   assignment={assignment}
                   token={token}
                   onLinked={handleAssignmentUpdated}
+                  open={linkMaterialOpen}
+                  onOpenChange={setLinkMaterialOpen}
                 />
               </div>
 
