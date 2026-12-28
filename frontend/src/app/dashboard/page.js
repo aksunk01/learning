@@ -8,7 +8,7 @@ import { fetchDashboard } from "@/lib/dashboard-api";
 import { fetchSemesters } from "@/lib/semesters-api";
 import { fetchCourses } from "@/lib/courses-api";
 import { fetchAssignmentsInRange } from "@/lib/assignments-api";
-import { getCurrentUser, updateProfile } from "@/lib/auth-api";
+import { getCurrentUser } from "@/lib/auth-api";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
@@ -16,9 +16,7 @@ import { buildCourseMeetingsByDay } from "@/lib/course-schedule";
 import { PlannerPanel } from "@/components/planner/planner-panel";
 import { DEFAULT_COURSE_COLOR } from "@/lib/colors";
 import { StandardDashboard } from "@/components/dashboard/standard-dashboard";
-import { CompactDashboard } from "@/components/dashboard/compact-dashboard";
-import { BoardDashboard } from "@/components/dashboard/board-dashboard";
-import { KanbanDashboard } from "@/components/dashboard/kanban-dashboard";
+import { OriginalDashboard } from "@/components/dashboard/original-dashboard";
 import { useAddMenuActions } from "@/components/navigation/use-add-menu-actions";
 import { useWheelActions } from "@/components/providers/action-wheel-provider";
 import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
@@ -27,9 +25,7 @@ import { useColorIntensity } from "@/components/providers/color-intensity-provid
 
 const DASHBOARD_LAYOUTS = {
   standard: StandardDashboard,
-  compact: CompactDashboard,
-  board: BoardDashboard,
-  kanban: KanbanDashboard,
+  original: OriginalDashboard,
 };
 
 const DASHBOARD_ADD_MENU_CATALOG_IDS = {
@@ -270,7 +266,17 @@ export default function DashboardPage() {
     return map;
   }, [todayAssignments]);
 
-  const courseMeetingsByDay = useMemo(() => buildCourseMeetingsByDay(courses), [courses]);
+  const courseMeetingsByDay = useMemo(() => {
+    const now = new Date();
+    const activeCourses = courses.filter((course) => {
+      const endDate = course.semester?.end_date;
+      if (!endDate) return true;
+      const semesterOver = parseWallClockDate(endDate);
+      semesterOver.setDate(semesterOver.getDate() + 7);
+      return now <= semesterOver;
+    });
+    return buildCourseMeetingsByDay(activeCourses);
+  }, [courses]);
 
   // Handle navigation to assignment detail page
   const handleAssignmentClick = (assignmentId) => {
@@ -289,16 +295,6 @@ export default function DashboardPage() {
   // Handle navigation to project detail page
   const handleProjectClick = (projectId) => {
     router.push(`/assignments/${projectId}?from=dashboard`);
-  };
-
-  const handleSwitchToKanban = async () => {
-    setLayout("kanban");
-    if (!token) return;
-    try {
-      await updateProfile(token, { dashboard_layout: "kanban" });
-    } catch {
-      // Layout preference just doesn't persist if this fails
-    }
   };
 
   if (isLoading) {
@@ -466,24 +462,25 @@ export default function DashboardPage() {
 
   if (layout === "standard") {
     return (
-      <div className="flex-1 p-6 pb-24 md:pb-6">
-        <StandardDashboard
-          counts={counts}
-          upcoming={upcoming}
-          overdue={overdue}
-          completed={completed}
-          activeSemester={activeSemester}
-          displayName={displayName}
-          todayAssignmentsByDay={todayAssignmentsByDay}
-          courseMeetingsByDay={courseMeetingsByDay}
-          getCourseName={getCourseName}
-          getCourseColor={getCourseColor}
-          onAssignmentClick={handleAssignmentClick}
-          onCourseClick={handleCourseClick}
-          onSwitchToKanban={handleSwitchToKanban}
-          token={token}
-          onDataChanged={() => loadDashboardData({ silent: true })}
-        />
+      <div className="flex h-dvh flex-col overflow-hidden p-6 pb-24 md:pb-6">
+        <div className="min-h-0 flex-1">
+          <StandardDashboard
+            counts={counts}
+            upcoming={upcoming}
+            overdue={overdue}
+            completed={completed}
+            activeSemester={activeSemester}
+            displayName={displayName}
+            todayAssignmentsByDay={todayAssignmentsByDay}
+            courseMeetingsByDay={courseMeetingsByDay}
+            getCourseName={getCourseName}
+            getCourseColor={getCourseColor}
+            onAssignmentClick={handleAssignmentClick}
+            onCourseClick={handleCourseClick}
+            token={token}
+            onDataChanged={() => loadDashboardData({ silent: true })}
+          />
+        </div>
         <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
         {addMenuDialogs}
       </div>

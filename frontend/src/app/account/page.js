@@ -21,7 +21,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
-import { useKanbanColumns } from "@/components/providers/kanban-columns-provider";
 import ActionWheelSettings from "@/components/account/action-wheel-settings";
 import {
   SunIcon,
@@ -29,17 +28,8 @@ import {
   MonitorIcon,
   LayoutGridIcon,
   ListIcon,
-  Columns3Icon,
-  KanbanIcon,
   PaletteIcon,
   LogOutIcon,
-  GripVerticalIcon,
-  AlertTriangleIcon,
-  TargetIcon,
-  CheckCircle2Icon,
-  Loader2Icon,
-  EyeIcon,
-  EyeOffIcon,
   Trash2Icon,
 } from "lucide-react";
 
@@ -53,26 +43,14 @@ const LAYOUT_OPTIONS = [
   {
     value: "standard",
     label: "Standard",
-    description: "Stat cards with separate panels for work, exams, and projects.",
+    description: "The current layout: a daily overview with today's classes and an AI planner.",
     icon: LayoutGridIcon,
   },
   {
-    value: "compact",
-    label: "Compact",
-    description: "A single chronological timeline with courses alongside.",
+    value: "original",
+    label: "Original",
+    description: "The original dashboard: stat cards with separate panels for work, exams, and projects.",
     icon: ListIcon,
-  },
-  {
-    value: "board",
-    label: "Board",
-    description: "A column per course, each with its own upcoming work.",
-    icon: Columns3Icon,
-  },
-  {
-    value: "kanban",
-    label: "Kanban",
-    description: "Jira-style columns: Overdue, In Progress, Upcoming, and Done.",
-    icon: KanbanIcon,
   },
 ];
 
@@ -89,19 +67,11 @@ const PLANNER_OPTIONS = [
   },
 ];
 
-const KANBAN_COLUMN_META = {
-  overdue: { label: "Overdue", icon: AlertTriangleIcon },
-  in_progress: { label: "In Progress", icon: Loader2Icon },
-  upcoming: { label: "Upcoming", icon: TargetIcon },
-  completed: { label: "Done", icon: CheckCircle2Icon },
-};
-
 const NAV_SECTIONS = [
   { id: "profile", label: "Public profile" },
   { id: "appearance", label: "Appearance" },
   { id: "dashboard-layout", label: "Dashboard layout" },
   { id: "planner", label: "Daily planner" },
-  { id: "kanban-columns", label: "Kanban columns" },
   { id: "action-wheel", label: "Action Wheel" },
   { id: "semesters", label: "Semesters" },
   { id: "security", label: "Password" },
@@ -115,11 +85,9 @@ export default function AccountPage() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const { intensity, setIntensity } = useColorIntensity();
-  const { order: columnOrder, moveColumn, visibility, setColumnVisible } = useKanbanColumns();
   const [mounted, setMounted] = useState(false);
   const [activeSection, setActiveSection] = useState(NAV_SECTIONS[0].id);
   const sectionRefs = useRef({});
-  const [draggingColumnIndex, setDraggingColumnIndex] = useState(null);
 
   useEffect(() => {
     setMounted(true);
@@ -512,66 +480,6 @@ export default function AccountPage() {
                 ))}
               </div>
             )}
-          </section>
-
-          {/* Kanban columns */}
-          <section id="kanban-columns" ref={registerSection("kanban-columns")} className="py-10 scroll-mt-6">
-            <h2 className="text-base font-semibold mb-1">Kanban columns</h2>
-            <p className="text-sm text-muted-foreground mb-6">
-              Drag to reorder, and choose which columns show up on the Kanban dashboard layout
-            </p>
-
-            <ul className="max-w-sm space-y-2">
-              {columnOrder.map((key, index) => {
-                const meta = KANBAN_COLUMN_META[key];
-                const Icon = meta.icon;
-                const isVisible = visibility[key] !== false;
-
-                return (
-                  <li
-                    key={key}
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("text/plain", String(index));
-                      setDraggingColumnIndex(index);
-                    }}
-                    onDragEnd={() => setDraggingColumnIndex(null)}
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      const sourceIndex = Number(event.dataTransfer.getData("text/plain"));
-                      if (Number.isNaN(sourceIndex)) return;
-                      moveColumn(sourceIndex, index);
-                      setDraggingColumnIndex(null);
-                    }}
-                    className={`flex items-center gap-3 rounded-lg border bg-background p-3 text-sm cursor-grab active:cursor-grabbing transition-opacity ${
-                      draggingColumnIndex === index ? "opacity-40" : ""
-                    } ${!isVisible ? "opacity-50" : ""}`}
-                  >
-                    <GripVerticalIcon className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <Icon className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <span className="font-medium flex-1">{meta.label}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 shrink-0"
-                      onClick={() => setColumnVisible(key, !isVisible)}
-                    >
-                      {isVisible ? (
-                        <EyeIcon className="h-4 w-4" />
-                      ) : (
-                        <EyeOffIcon className="h-4 w-4 text-muted-foreground" />
-                      )}
-                      <span className="sr-only">
-                        {isVisible ? `Hide ${meta.label}` : `Show ${meta.label}`}
-                      </span>
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
           </section>
 
           {/* Action Wheel */}
