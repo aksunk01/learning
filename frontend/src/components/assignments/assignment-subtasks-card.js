@@ -186,15 +186,31 @@ export function AssignmentSubtasksCard({ assignmentId, generateActionRef, onGene
     }
   };
 
+  const completedCount = subtasks.filter((s) => s.is_completed).length;
+  const progressPercent = subtasks.length === 0 ? 0 : (completedCount / subtasks.length) * 100;
+
   return (
-    <Card>
+    <Card className="gap-4">
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>Subtasks</CardTitle>
         <Button variant="outline" size="sm" onClick={handleGenerate} disabled={generating}>
           <SparklesIcon className="h-4 w-4 mr-2" />
-          {generating ? "Thinking..." : "Break this down"}
+          {generating ? "Thinking..." : "Generate subtasks"}
         </Button>
       </CardHeader>
+      {subtasks.length > 0 && (
+        <div className="px-6">
+          <p className="mb-2 font-mono text-xs text-muted-foreground">
+            {completedCount} OF {subtasks.length} COMPLETE
+          </p>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary transition-[width] duration-500"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+      )}
       <CardContent className="space-y-3">
         {error && <p className="text-sm text-destructive">{error}</p>}
 

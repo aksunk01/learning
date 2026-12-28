@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_COURSE_COLOR, DEFAULT_EVENT_COLOR, hexToRgba, courseAccentColor } from "@/lib/colors";
 import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
-import { formatTime12h, getDayOfWeekValue } from "@/lib/course-schedule";
 
 export const HOUR_HEIGHT_PX = 48;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -17,11 +16,6 @@ function formatHourLabel(hour) {
   if (hour === 0) return "12 AM";
   if (hour === 12) return "12 PM";
   return hour < 12 ? `${hour} AM` : `${hour - 12} PM`;
-}
-
-function timeToMinutes(time24h) {
-  const [hour, minute] = time24h.split(":").map(Number);
-  return hour * 60 + minute;
 }
 
 // Side-by-side layout for same-day items (assignment due-times padded to a
@@ -65,11 +59,9 @@ function layoutDayItems(items) {
   return placed;
 }
 
-// Merge a day's due assignments, recurring (non-online) course meetings, and
-// timed personal calendar events into one positioned list for the hour grid.
-// Meetings for courses whose semester has already ended by `dayKey` are
-// dropped; assignments and events are never filtered by semester.
-function buildDayItems(dayAssignments, dayMeetings, dayEvents, dayKey) {
+// Merge a day's due assignments and timed personal calendar events into one
+// positioned list for the hour grid.
+function buildDayItems(dayAssignments, dayEvents) {
   const assignmentItems = dayAssignments.map((assignment) => {
     const due = parseWallClockDate(assignment.due_at);
     const start = due.getHours() * 60 + due.getMinutes();
@@ -81,20 +73,6 @@ function buildDayItems(dayAssignments, dayMeetings, dayEvents, dayKey) {
       assignment,
     };
   });
-
-  const meetingItems = dayMeetings
-    .filter(({ course }) => {
-      const endDate = course.semester?.end_date;
-      return !endDate || dayKey <= endDate;
-    })
-    .map(({ course, meeting }) => ({
-      kind: "meeting",
-      key: `meeting-${course.id}`,
-      start: timeToMinutes(meeting.start_time),
-      end: timeToMinutes(meeting.end_time),
-      course,
-      meeting,
-    }));
 
   // All-day events show in the header strip above, not here. Timed events
   // are clamped to this day's 0-24h window in case they cross midnight.
@@ -120,23 +98,21 @@ function buildDayItems(dayAssignments, dayMeetings, dayEvents, dayKey) {
       };
     });
 
-  return layoutDayItems([...assignmentItems, ...meetingItems, ...eventItems]);
+  return layoutDayItems([...assignmentItems, ...eventItems]);
 }
 
 // An hour-by-hour grid (Google Calendar/Teams style) for one or more day
-// columns: assignment due-times and recurring course meetings positioned by
-// time of day, with a live "now" line on today's column. Used both as the
-// body of the week calendar and standalone for a single-day view.
+// columns: assignment due-times positioned by time of day, with a live "now"
+// line on today's column. Used both as the body of the week calendar and
+// standalone for a single-day view.
 export function DayHourGrid({
   days,
   assignmentsByDay,
-  courseMeetingsByDay = {},
   eventsByDay = {},
   coursesById,
   intensityFactor,
   todayKey,
   onAssignmentClick,
-  onCourseClick,
   onEventClick,
   className = "max-h-[600px]",
 }) {
@@ -176,9 +152,8 @@ export function DayHourGrid({
         {days.map((day) => {
           const key = formatDateKey(day);
           const dayAssignments = assignmentsByDay[key] || [];
-          const dayMeetings = courseMeetingsByDay[getDayOfWeekValue(day)] || [];
           const dayEvents = eventsByDay[key] || [];
-          const items = buildDayItems(dayAssignments, dayMeetings, dayEvents, key);
+          const items = buildDayItems(dayAssignments, dayEvents);
           const isToday = key === todayKey;
 
           return (
@@ -204,34 +179,6 @@ export function DayHourGrid({
               )}
 
               {items.map((item) => {
-                if (item.kind === "meeting") {
-                  const { course, meeting, start, end, totalColumns, columnIndex } = item;
-                  const courseColor = course.color || DEFAULT_COURSE_COLOR;
-
-                  return (
-                    <div
-                      key={item.key}
-                      className="absolute rounded px-1 py-0.5 text-[10px] sm:text-xs truncate cursor-pointer hover:brightness-95"
-                      style={{
-                        top: `${(start / 60) * HOUR_HEIGHT_PX}px`,
-                        height: `${((end - start) / 60) * HOUR_HEIGHT_PX - 2}px`,
-                        left: `calc(${(columnIndex / totalColumns) * 100}% + 2px)`,
-                        width: `calc(${100 / totalColumns}% - 4px)`,
-                        backgroundColor: hexToRgba(courseColor, 0.3 * intensityFactor),
-                        color: courseColor,
-                        border: `1px solid ${courseAccentColor(courseColor, intensityFactor)}`,
-                      }}
-                      onClick={() => onCourseClick(course.id)}
-                      title={`${course.name}${meeting.location ? ` · ${meeting.location}` : ""}`}
-                    >
-                      {course.name}
-                      <span className="hidden sm:inline">
-                        {" "}· {formatTime12h(meeting.start_time)}
-                      </span>
-                    </div>
-                  );
-                }
-
                 if (item.kind === "event") {
                   const { event, start, end, totalColumns, columnIndex } = item;
                   const eventColor =

@@ -104,6 +104,7 @@ class CourseUpdate(CourseBase):
     semester_id: uuid.UUID | None = None
     schedule: CourseSchedule | None = None
     color: str | None = None
+    archived: bool | None = None
 
     @field_validator("color")
     @classmethod
@@ -117,4 +118,5 @@ class CourseResponse(CourseBase):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     user_id: uuid.UUID
+    archived: bool = False
     semester: SemesterResponse | None = None
