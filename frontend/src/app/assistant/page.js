@@ -318,22 +318,6 @@ export default function AssistantPage() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <div className="flex flex-1 flex-col gap-[23px] overflow-hidden px-9 py-[26px] pb-24 md:pb-[26px]">
-        <div className="flex shrink-0 items-center justify-between gap-4">
-          <div className="flex flex-col gap-1.5">
-            <p className="font-mono text-[11px] uppercase text-muted-foreground">Workspace</p>
-            <h1 className="text-[39px] leading-[44px] font-bold tracking-tight text-foreground">AI Assistant</h1>
-            <p className="text-[15px] text-muted-foreground">Ask about course materials and get answers with sources.</p>
-          </div>
-          <button
-            type="button"
-            onClick={handleNewConversation}
-            className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3 py-[9px] text-[13px] font-semibold text-primary-foreground"
-          >
-            <PlusIcon className="size-4" />
-            New chat
-          </button>
-        </div>
-
         <div className="flex flex-1 min-h-0 gap-[15px]">
           {/* Conversation history sidebar */}
           <aside className="hidden md:flex md:w-64 shrink-0 flex-col gap-[13px] rounded-[14px] border border-border bg-card p-[15px] min-h-0">
@@ -382,7 +366,7 @@ export default function AssistantPage() {
               <h2 className="truncate text-[22px] font-bold text-foreground">
                 {selectedConversation?.title || "New conversation"}
               </h2>
-              <div className="shrink-0">
+              <div className="flex shrink-0 items-center gap-2">
                 {isCoursesLoading ? (
                   <Skeleton className="h-8 w-40" />
                 ) : coursesError ? (
@@ -403,6 +387,14 @@ export default function AssistantPage() {
                     </SelectContent>
                   </Select>
                 )}
+                <button
+                  type="button"
+                  onClick={handleNewConversation}
+                  className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3 py-[9px] text-[13px] font-semibold text-primary-foreground"
+                >
+                  <PlusIcon className="size-4" />
+                  New chat
+                </button>
               </div>
             </div>
 
@@ -427,7 +419,7 @@ export default function AssistantPage() {
                   {messages.map((message) => (
                     <div key={message.id}>
                       {message.role === "user" ? (
-                        <div className="rounded-[10px] bg-muted p-[15px]">
+                        <div className="rounded-lg bg-muted px-3 py-2.5">
                           <p className="font-mono text-[11px] uppercase text-muted-foreground mb-1">You</p>
                           <p className="text-[15px] font-semibold text-foreground whitespace-pre-wrap">{message.content}</p>
                         </div>
@@ -505,7 +497,7 @@ export default function AssistantPage() {
               <p className="mt-2 shrink-0 text-sm text-destructive">{chatError}</p>
             )}
 
-            <div className="mt-[15px] shrink-0 flex items-center gap-2 rounded-[9px] border border-border bg-background px-[10px] py-2">
+            <div className="mt-[15px] shrink-0 flex items-center gap-2 rounded-[9px] border border-border bg-background px-[10px] py-1">
               <Textarea
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
@@ -514,7 +506,7 @@ export default function AssistantPage() {
                     ? `Ask a follow-up about ${getCourseLabel(selectedCourseId)}…`
                     : "Ask a question about your course materials…"
                 }
-                className="min-h-0 h-auto flex-1 resize-none border-0 bg-transparent p-0 text-[13px] shadow-none focus-visible:ring-0"
+                className="min-h-0 h-auto flex-1 resize-none border-0 bg-transparent p-0 text-[13px] shadow-none focus-visible:ring-0 dark:bg-transparent"
                 rows={1}
                 disabled={isGenerating}
                 onKeyDown={(event) => {

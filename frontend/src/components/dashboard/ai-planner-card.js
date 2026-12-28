@@ -32,10 +32,10 @@ export function AiPlannerCard({ token, getCourseColor, onDataChanged }) {
     }
   };
 
-  const tasks = [...(todayPlan?.focus_now || []), ...(todayPlan?.up_next || [])].slice(0, 3);
+  const tasks = [...(todayPlan?.focus_now || []), ...(todayPlan?.up_next || [])];
 
   return (
-    <div className="flex w-full flex-col gap-1.5 rounded-[14px] border border-border bg-card px-[17px] py-3.5">
+    <div className="flex h-full w-full flex-col gap-1.5 rounded-[14px] border border-border bg-card px-[17px] py-3.5">
       <div className="flex w-full items-center justify-between">
         <div className="flex items-center gap-2">
           <SparklesIcon className="size-[18px] text-primary" />
@@ -47,6 +47,7 @@ export function AiPlannerCard({ token, getCourseColor, onDataChanged }) {
       </div>
       <p className="text-[13px] text-muted-foreground">A short plan around your class schedule.</p>
 
+      <div className="min-h-0 flex-1 overflow-y-auto">
       {tasks.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">Nothing on your plan yet.</p>
       ) : (
@@ -81,6 +82,7 @@ export function AiPlannerCard({ token, getCourseColor, onDataChanged }) {
           );
         })
       )}
+      </div>
     </div>
   );
 }

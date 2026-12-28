@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangleIcon,
   CalendarClockIcon,
@@ -15,7 +15,19 @@ import { SemesterPulseBanner } from "@/components/dashboard/semester-pulse-banne
 import { TodayClassesCard } from "@/components/dashboard/today-classes-card";
 import { AiPlannerCard } from "@/components/dashboard/ai-planner-card";
 
-const DONE_META = { label: "Done", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" };
+const TYPE_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "assignment", label: "Assignments" },
+  { value: "exam", label: "Exams" },
+  { value: "project", label: "Projects" },
+];
+
+function getTypeCategory(item) {
+  const type = item.assignment_type?.toLowerCase();
+  if (type === "exam") return "exam";
+  if (type === "project") return "project";
+  return "assignment";
+}
 
 function StatTile({ label, icon: Icon, value, caption }) {
   return (
@@ -45,24 +57,25 @@ export function StandardDashboard({
   getCourseColor,
   onAssignmentClick,
   onCourseClick,
-  onSwitchToKanban,
   token,
   onDataChanged,
 }) {
   const todayKey = formatDateKey(new Date());
   const dueToday = (todayAssignmentsByDay[todayKey] || []).filter((a) => !a.is_completed);
+  const [typeFilter, setTypeFilter] = useState("all");
 
-  const combinedItems = useMemo(() => {
+  const sortedItems = useMemo(() => {
     const items = [
       ...(overdue || []).map((a) => ({ ...a, _meta: getDueMeta(a.due_at) })),
       ...(upcoming || []).map((a) => ({ ...a, _meta: getDueMeta(a.due_at) })),
-      ...(completed || []).slice(0, 3).map((a) => ({ ...a, _meta: DONE_META })),
     ];
 
-    return items
-      .sort((a, b) => parseWallClockDate(a.due_at) - parseWallClockDate(b.due_at))
-      .slice(0, 6);
-  }, [overdue, upcoming, completed]);
+    return items.sort((a, b) => parseWallClockDate(a.due_at) - parseWallClockDate(b.due_at));
+  }, [overdue, upcoming]);
+
+  const filteredItems = useMemo(() => {
+    return typeFilter === "all" ? sortedItems : sortedItems.filter((item) => getTypeCategory(item) === typeFilter);
+  }, [sortedItems, typeFilter]);
 
   const todayLabel = new Date().toLocaleDateString("en-US", {
     weekday: "long",
@@ -71,8 +84,8 @@ export function StandardDashboard({
   });
 
   return (
-    <div className="flex w-full flex-col gap-[18px]">
-      <div className="flex w-full items-center justify-between gap-4">
+    <div className="flex h-full w-full flex-col gap-[18px]">
+      <div className="flex w-full shrink-0 items-center justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <p className="font-mono text-[11px] text-muted-foreground uppercase">
             {activeSemester?.name ? `${activeSemester.name} / ` : ""}
@@ -85,9 +98,11 @@ export function StandardDashboard({
         </div>
       </div>
 
-      <SemesterPulseBanner semester={activeSemester} />
+      <div className="shrink-0">
+        <SemesterPulseBanner semester={activeSemester} />
+      </div>
 
-      <div className="flex w-full items-center gap-3">
+      <div className="flex w-full shrink-0 items-center gap-3">
         <StatTile
           label="Due today"
           icon={ClockIcon}
@@ -114,31 +129,40 @@ export function StandardDashboard({
         />
       </div>
 
-      <div className="flex w-full items-start gap-4">
-        <div className="min-w-0 flex-1 rounded-[14px] border border-border bg-card">
-          <div className="flex w-full flex-col gap-1.5 px-4 py-3.5">
+      <div className="flex w-full min-h-0 flex-1 items-stretch gap-4">
+        <div className="flex min-w-0 flex-1 flex-col rounded-[14px] border border-border bg-card">
+          <div className="flex w-full shrink-0 flex-col gap-1.5 px-4 py-3.5">
             <div className="flex w-full items-center justify-between">
-              <h2 className="text-[19px] font-bold text-foreground">Upcoming assignments</h2>
-              <div className="flex items-center gap-1 rounded-[9px] bg-muted p-1">
-                <span className="rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-bold text-foreground">
-                  List
+              <div className="flex items-center gap-2">
+                <h2 className="text-[19px] font-bold text-foreground">Upcoming assignments</h2>
+                <span className="rounded-md bg-muted px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                  {filteredItems.length}
                 </span>
-                <button
-                  type="button"
-                  onClick={onSwitchToKanban}
-                  className="rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground"
-                >
-                  Kanban
-                </button>
+              </div>
+              <div className="flex items-center gap-1 rounded-[9px] bg-muted p-1">
+                {TYPE_FILTERS.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setTypeFilter(value)}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${
+                      typeFilter === value
+                        ? "border border-border bg-background font-bold text-foreground"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
             <p className="text-xs font-medium text-muted-foreground">Sorted by urgency</p>
           </div>
-          <div className="w-full border-t border-border">
-            {combinedItems.length === 0 ? (
+          <div className="w-full min-h-0 flex-1 overflow-y-auto border-t border-border">
+            {filteredItems.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">No assignments to show</p>
             ) : (
-              combinedItems.map((item) => {
+              filteredItems.map((item) => {
                 const courseName = getCourseName(item.course_id);
                 const courseColor = getCourseColor(item.course_id);
                 return (
@@ -178,8 +202,12 @@ export function StandardDashboard({
         </div>
 
         <div className="flex w-[416px] shrink-0 flex-col gap-2.5">
-          <TodayClassesCard courseMeetingsByDay={courseMeetingsByDay} onCourseClick={onCourseClick} />
-          <AiPlannerCard token={token} getCourseColor={getCourseColor} onDataChanged={onDataChanged} />
+          <div className="shrink-0">
+            <TodayClassesCard courseMeetingsByDay={courseMeetingsByDay} onCourseClick={onCourseClick} />
+          </div>
+          <div className="min-h-0 flex-1">
+            <AiPlannerCard token={token} getCourseColor={getCourseColor} onDataChanged={onDataChanged} />
+          </div>
         </div>
       </div>
     </div>
