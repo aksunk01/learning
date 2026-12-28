@@ -2,15 +2,14 @@
 
 import * as React from "react";
 import {
-  computeDefaultGlobalSlots,
-  computeDefaultPageSlots,
+  computeDefaultGlobalActionIds,
+  computeDefaultPageActionIds,
+  MAX_WHEEL_ACTIONS,
   WHEEL_PAGE_KEYS,
   GLOBAL_PAGE_KEY,
 } from "@/components/action-wheel/actions-catalog";
 
 const STORAGE_KEY = "action_wheel_preferences";
-const SEGMENT_COUNTS = [4, 6, 8];
-const ACTIVATIONS = ["hover", "click"];
 
 // `code` is the physical key (KeyboardEvent.code), not the character it
 // produces - required for Alt-based shortcuts to work on macOS, where
@@ -19,14 +18,12 @@ const ACTIVATIONS = ["hover", "click"];
 export const DEFAULT_SHORTCUT = { code: "KeyA", alt: true, ctrl: false, shift: false, meta: false };
 
 const DEFAULT_PREFERENCES = {
-  segmentCount: 4,
-  activation: "hover",
   shortcut: DEFAULT_SHORTCUT,
   showLabels: true,
   showNumbers: true,
   animationsEnabled: true,
-  globalSlots: null, // null => use catalog defaults for current segmentCount
-  pageSlots: {}, // { [pageKey]: { [slot]: actionId | null } } - absent key => use catalog defaults
+  globalActionIds: null, // null => use catalog defaults
+  pageActionIds: {}, // { [pageKey]: actionId[] } - absent key => use catalog defaults
 };
 
 function sanitizeShortcut(value) {
@@ -42,14 +39,17 @@ function sanitizeShortcut(value) {
   };
 }
 
-function sanitizeSlotMap(value) {
-  if (!value || typeof value !== "object") return null;
-  const result = {};
-  for (const [slot, actionId] of Object.entries(value)) {
-    if (!/^\d+$/.test(slot)) continue;
-    if (actionId === null || typeof actionId === "string") {
-      result[slot] = actionId;
-    }
+// Ordered list of action ids: dedupes and caps at MAX_WHEEL_ACTIONS, or null
+// if value isn't a usable list (meaning "use the catalog defaults").
+function sanitizeActionIdList(value) {
+  if (!Array.isArray(value)) return null;
+  const seen = new Set();
+  const result = [];
+  for (const id of value) {
+    if (typeof id !== "string" || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+    if (result.length >= MAX_WHEEL_ACTIONS) break;
   }
   return result;
 }
@@ -57,26 +57,21 @@ function sanitizeSlotMap(value) {
 function sanitizePreferences(value) {
   if (!value || typeof value !== "object") return DEFAULT_PREFERENCES;
 
-  const segmentCount = SEGMENT_COUNTS.includes(value.segmentCount) ? value.segmentCount : DEFAULT_PREFERENCES.segmentCount;
-  const activation = ACTIVATIONS.includes(value.activation) ? value.activation : DEFAULT_PREFERENCES.activation;
-
-  const pageSlotsRaw = value.pageSlots && typeof value.pageSlots === "object" ? value.pageSlots : {};
-  const pageSlots = {};
+  const pageActionIdsRaw = value.pageActionIds && typeof value.pageActionIds === "object" ? value.pageActionIds : {};
+  const pageActionIds = {};
   for (const pageKey of WHEEL_PAGE_KEYS) {
     if (pageKey === GLOBAL_PAGE_KEY) continue;
-    const sanitized = sanitizeSlotMap(pageSlotsRaw[pageKey]);
-    if (sanitized) pageSlots[pageKey] = sanitized;
+    const sanitized = sanitizeActionIdList(pageActionIdsRaw[pageKey]);
+    if (sanitized) pageActionIds[pageKey] = sanitized;
   }
 
   return {
-    segmentCount,
-    activation,
     shortcut: sanitizeShortcut(value.shortcut),
     showLabels: value.showLabels ?? DEFAULT_PREFERENCES.showLabels,
     showNumbers: value.showNumbers ?? DEFAULT_PREFERENCES.showNumbers,
     animationsEnabled: value.animationsEnabled ?? DEFAULT_PREFERENCES.animationsEnabled,
-    globalSlots: sanitizeSlotMap(value.globalSlots),
-    pageSlots,
+    globalActionIds: sanitizeActionIdList(value.globalActionIds),
+    pageActionIds,
   };
 }
 
@@ -84,12 +79,12 @@ const ActionWheelPreferencesContext = React.createContext({
   preferences: DEFAULT_PREFERENCES,
   setPreferences: () => {},
   updatePreferences: () => {},
-  getEffectiveGlobalSlots: () => ({}),
-  getEffectivePageSlots: () => ({}),
-  setGlobalSlots: () => {},
-  setPageSlots: () => {},
-  resetGlobalSlots: () => {},
-  resetPageSlots: () => {},
+  getEffectiveGlobalActionIds: () => [],
+  getEffectivePageActionIds: () => [],
+  setGlobalActionIds: () => {},
+  setPageActionIds: () => {},
+  resetGlobalActionIds: () => {},
+  resetPageActionIds: () => {},
   resetAll: () => {},
 });
 
@@ -127,40 +122,38 @@ export function ActionWheelPreferencesProvider({ children }) {
     [setPreferences]
   );
 
-  const getEffectiveGlobalSlots = React.useCallback(
-    (segmentCount = preferences.segmentCount) =>
-      preferences.globalSlots ?? computeDefaultGlobalSlots(segmentCount),
-    [preferences.globalSlots, preferences.segmentCount]
+  const getEffectiveGlobalActionIds = React.useCallback(
+    () => preferences.globalActionIds ?? computeDefaultGlobalActionIds(),
+    [preferences.globalActionIds]
   );
 
-  const getEffectivePageSlots = React.useCallback(
-    (pageKey, segmentCount = preferences.segmentCount) =>
-      preferences.pageSlots[pageKey] ?? computeDefaultPageSlots(pageKey, segmentCount),
-    [preferences.pageSlots, preferences.segmentCount]
+  const getEffectivePageActionIds = React.useCallback(
+    (pageKey) => preferences.pageActionIds[pageKey] ?? computeDefaultPageActionIds(pageKey),
+    [preferences.pageActionIds]
   );
 
-  const setGlobalSlots = React.useCallback(
-    (slots) => setPreferences((current) => ({ ...current, globalSlots: slots })),
+  const setGlobalActionIds = React.useCallback(
+    (ids) => setPreferences((current) => ({ ...current, globalActionIds: ids })),
     [setPreferences]
   );
 
-  const setPageSlots = React.useCallback(
-    (pageKey, slots) =>
+  const setPageActionIds = React.useCallback(
+    (pageKey, ids) =>
       setPreferences((current) => ({
         ...current,
-        pageSlots: { ...current.pageSlots, [pageKey]: slots },
+        pageActionIds: { ...current.pageActionIds, [pageKey]: ids },
       })),
     [setPreferences]
   );
 
-  const resetGlobalSlots = React.useCallback(() => setGlobalSlots(null), [setGlobalSlots]);
+  const resetGlobalActionIds = React.useCallback(() => setGlobalActionIds(null), [setGlobalActionIds]);
 
-  const resetPageSlots = React.useCallback(
+  const resetPageActionIds = React.useCallback(
     (pageKey) =>
       setPreferences((current) => {
-        const nextPageSlots = { ...current.pageSlots };
-        delete nextPageSlots[pageKey];
-        return { ...current, pageSlots: nextPageSlots };
+        const nextPageActionIds = { ...current.pageActionIds };
+        delete nextPageActionIds[pageKey];
+        return { ...current, pageActionIds: nextPageActionIds };
       }),
     [setPreferences]
   );
@@ -172,24 +165,24 @@ export function ActionWheelPreferencesProvider({ children }) {
       preferences,
       setPreferences,
       updatePreferences,
-      getEffectiveGlobalSlots,
-      getEffectivePageSlots,
-      setGlobalSlots,
-      setPageSlots,
-      resetGlobalSlots,
-      resetPageSlots,
+      getEffectiveGlobalActionIds,
+      getEffectivePageActionIds,
+      setGlobalActionIds,
+      setPageActionIds,
+      resetGlobalActionIds,
+      resetPageActionIds,
       resetAll,
     }),
     [
       preferences,
       setPreferences,
       updatePreferences,
-      getEffectiveGlobalSlots,
-      getEffectivePageSlots,
-      setGlobalSlots,
-      setPageSlots,
-      resetGlobalSlots,
-      resetPageSlots,
+      getEffectiveGlobalActionIds,
+      getEffectivePageActionIds,
+      setGlobalActionIds,
+      setPageActionIds,
+      resetGlobalActionIds,
+      resetPageActionIds,
       resetAll,
     ]
   );
