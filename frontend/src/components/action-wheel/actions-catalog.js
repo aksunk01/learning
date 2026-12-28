@@ -43,15 +43,24 @@ export const WHEEL_PAGE_LABELS = {
   "assignment-detail": "Assignment Detail",
 };
 
+// How many actions a single wheel (global + the active page's actions,
+// combined) can show at once.
+export const MAX_WHEEL_ACTIONS = 10;
+
+// Entries with a defaultSlot at or below this are included in the
+// out-of-the-box wheel for their page; higher ones are available to add via
+// Account settings but don't show up unassigned. This mirrors the app's old
+// default segment count so existing users see no change in their wheel.
+const DEFAULT_CUTOFF = 4;
+
 const CATALOG_LIST = [
-  // Global actions - available on every page, same slot across pages.
+  // Global actions - available on every page, same position across pages.
   { id: "global:toggle-theme", pageKey: GLOBAL_PAGE_KEY, label: "Toggle Theme", icon: SunMoon, defaultSlot: 6 },
   { id: "global:account", pageKey: GLOBAL_PAGE_KEY, label: "Account", icon: UserIcon, defaultSlot: 7 },
   { id: "global:logout", pageKey: GLOBAL_PAGE_KEY, label: "Log Out", icon: LogOutIcon, defaultSlot: 8 },
-  // Page navigation shortcuts - defaultSlot is deliberately beyond the max
-  // segment count (8) so these never occupy a slot by default (avoiding any
-  // collision/reshuffle of the defaults above); reachable via Account
-  // settings, same as any other overflow action.
+  // Page navigation shortcuts - defaultSlot is deliberately above
+  // DEFAULT_CUTOFF so these aren't added by default; reachable via Account
+  // settings, same as any other non-default action.
   { id: "global:go-dashboard", pageKey: GLOBAL_PAGE_KEY, label: "Dashboard", icon: HomeIcon, defaultSlot: 9 },
   { id: "global:go-courses", pageKey: GLOBAL_PAGE_KEY, label: "Courses", icon: BookOpenIcon, defaultSlot: 10 },
   { id: "global:go-calendar", pageKey: GLOBAL_PAGE_KEY, label: "Calendar", icon: CalendarIcon, defaultSlot: 11 },
@@ -101,20 +110,19 @@ export function getCatalogEntry(id) {
   return ACTIONS_CATALOG[id];
 }
 
-function computeDefaultSlots(pageKey, segmentCount) {
-  const slots = {};
-  for (const entry of getCatalogEntriesForPage(pageKey)) {
-    if (entry.defaultSlot >= 1 && entry.defaultSlot <= segmentCount) {
-      slots[String(entry.defaultSlot)] = entry.id;
-    }
-  }
-  return slots;
+// Ordered list of action ids a page's wheel shows out of the box, sorted by
+// defaultSlot ascending and capped to DEFAULT_CUTOFF entries.
+function computeDefaultActionIds(pageKey) {
+  return getCatalogEntriesForPage(pageKey)
+    .filter((entry) => entry.defaultSlot >= 1 && entry.defaultSlot <= DEFAULT_CUTOFF)
+    .sort((a, b) => a.defaultSlot - b.defaultSlot)
+    .map((entry) => entry.id);
 }
 
-export function computeDefaultGlobalSlots(segmentCount) {
-  return computeDefaultSlots(GLOBAL_PAGE_KEY, segmentCount);
+export function computeDefaultGlobalActionIds() {
+  return computeDefaultActionIds(GLOBAL_PAGE_KEY);
 }
 
-export function computeDefaultPageSlots(pageKey, segmentCount) {
-  return computeDefaultSlots(pageKey, segmentCount);
+export function computeDefaultPageActionIds(pageKey) {
+  return computeDefaultActionIds(pageKey);
 }

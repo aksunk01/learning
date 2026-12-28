@@ -102,30 +102,18 @@ export function AppDock() {
 
   const { preferences } = useActionWheelPreferences();
   const [wheelOpen, setWheelOpen] = useState(false);
-  const [openedVia, setOpenedVia] = useState("pointer");
+  const [openedVia, setOpenedVia] = useState("click");
   const desktopTriggerRef = useRef(null);
   const mobileTriggerRef = useRef(null);
   const anchorRef = useRef(null);
-  const closeTimeoutRef = useRef(null);
 
   const openWheel = useCallback((via, anchorEl) => {
-    clearTimeout(closeTimeoutRef.current);
     anchorRef.current = anchorEl;
     setOpenedVia(via);
     setWheelOpen(true);
   }, []);
 
-  const scheduleClose = useCallback(() => {
-    clearTimeout(closeTimeoutRef.current);
-    closeTimeoutRef.current = setTimeout(() => setWheelOpen(false), 200);
-  }, []);
-
-  const cancelScheduledClose = useCallback(() => {
-    clearTimeout(closeTimeoutRef.current);
-  }, []);
-
   const closeWheel = useCallback(() => {
-    clearTimeout(closeTimeoutRef.current);
     setWheelOpen(false);
   }, []);
 
@@ -136,24 +124,6 @@ export function AppDock() {
     }
     const anchorEl = window.innerWidth < 768 ? mobileTriggerRef.current : desktopTriggerRef.current;
     openWheel("click", anchorEl);
-  };
-
-  const handleTriggerMouseEnter = (triggerEl) => {
-    if (preferences.activation !== "hover") return;
-    openWheel("hover", triggerEl);
-  };
-
-  const handleTriggerMouseLeave = () => {
-    if (preferences.activation !== "hover" || openedVia !== "hover") return;
-    scheduleClose();
-  };
-
-  const handleWheelPointerEnter = () => {
-    if (openedVia === "hover") cancelScheduledClose();
-  };
-
-  const handleWheelPointerLeave = () => {
-    if (openedVia === "hover") scheduleClose();
   };
 
   useWheelActivationShortcut(
@@ -210,8 +180,6 @@ export function AppDock() {
                 aria-expanded={wheelOpen}
                 onClick={handleTriggerClick}
                 onPointerDown={(e) => e.stopPropagation()}
-                onMouseEnter={() => handleTriggerMouseEnter(desktopTriggerRef.current)}
-                onMouseLeave={handleTriggerMouseLeave}
                 className="flex items-center justify-center rounded-[11px] bg-sidebar-primary p-[10px] text-sidebar-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <PlusIcon className="size-5 shrink-0" />
@@ -303,8 +271,6 @@ export function AppDock() {
         anchorRef={anchorRef}
         onClose={closeWheel}
         onActionExecuted={closeWheel}
-        onPointerEnter={handleWheelPointerEnter}
-        onPointerLeave={handleWheelPointerLeave}
       />
     </>
   );
