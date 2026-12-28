@@ -8,7 +8,7 @@ import { fetchDashboard } from "@/lib/dashboard-api";
 import { fetchSemesters } from "@/lib/semesters-api";
 import { fetchCourses } from "@/lib/courses-api";
 import { fetchAssignmentsInRange } from "@/lib/assignments-api";
-import { getCurrentUser } from "@/lib/auth-api";
+import { getCurrentUser, updateProfile } from "@/lib/auth-api";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
@@ -53,6 +53,7 @@ export default function DashboardPage() {
   const [courses, setCourses] = useState([]);
   const [todayAssignments, setTodayAssignments] = useState([]);
   const [layout, setLayout] = useState("standard");
+  const [displayName, setDisplayName] = useState("");
   const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
   const [userLoaded, setUserLoaded] = useState(false);
   const [mainColumnHeight, setMainColumnHeight] = useState(null);
@@ -123,6 +124,13 @@ export default function DashboardPage() {
     },
     [router, token, selectedSemesterId]
   );
+
+  useEffect(() => {
+    if (favoriteSemesterId != null) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs local selector to the global favorite semester whenever it changes elsewhere (e.g. topbar switcher)
+      setSelectedSemesterId(favoriteSemesterId);
+    }
+  }, [favoriteSemesterId]);
 
   useEffect(() => {
     if (!token || !userLoaded) return;
@@ -218,7 +226,7 @@ export default function DashboardPage() {
       .then((user) => {
         if (isCancelled) return;
         if (user?.dashboard_layout) setLayout(user.dashboard_layout);
-        setSelectedSemesterId((current) => current ?? user?.favorite_semester_id ?? null);
+        setDisplayName(user?.display_name || user?.email?.split("@")[0] || "there");
       })
       .catch(() => {
         // Layout/favorite preference just stays at the default if this fails
@@ -281,6 +289,16 @@ export default function DashboardPage() {
   // Handle navigation to project detail page
   const handleProjectClick = (projectId) => {
     router.push(`/assignments/${projectId}?from=dashboard`);
+  };
+
+  const handleSwitchToKanban = async () => {
+    setLayout("kanban");
+    if (!token) return;
+    try {
+      await updateProfile(token, { dashboard_layout: "kanban" });
+    } catch {
+      // Layout preference just doesn't persist if this fails
+    }
   };
 
   if (isLoading) {
@@ -445,6 +463,32 @@ export default function DashboardPage() {
     course_summaries,
     completed
   } = dashboardData;
+
+  if (layout === "standard") {
+    return (
+      <div className="flex-1 p-6 pb-24 md:pb-6">
+        <StandardDashboard
+          counts={counts}
+          upcoming={upcoming}
+          overdue={overdue}
+          completed={completed}
+          activeSemester={activeSemester}
+          displayName={displayName}
+          todayAssignmentsByDay={todayAssignmentsByDay}
+          courseMeetingsByDay={courseMeetingsByDay}
+          getCourseName={getCourseName}
+          getCourseColor={getCourseColor}
+          onAssignmentClick={handleAssignmentClick}
+          onCourseClick={handleCourseClick}
+          onSwitchToKanban={handleSwitchToKanban}
+          token={token}
+          onDataChanged={() => loadDashboardData({ silent: true })}
+        />
+        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+        {addMenuDialogs}
+      </div>
+    );
+  }
 
   const DashboardLayout = DASHBOARD_LAYOUTS[layout] || StandardDashboard;
 

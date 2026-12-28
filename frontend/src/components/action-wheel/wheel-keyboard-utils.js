@@ -52,12 +52,16 @@ export function formatShortcut(shortcut) {
   return parts.join(mac ? "" : "+");
 }
 
-// Maps a numeric keyboard digit (standard row "1".."8" or numpad "Numpad1"
-// .."Numpad8") to a 1-based slot number, or null if the key isn't a
+// Maps a numeric keyboard digit (standard row "1".."9"/"0" or numpad
+// "Numpad1".."Numpad9"/"Numpad0") to a 1-based slot number (0 means the
+// 10th slot, matching MAX_WHEEL_ACTIONS), or null if the key isn't a
 // supported digit.
 export function digitKeyToSlot(event) {
-  if (/^Digit[1-8]$/.test(event.code)) return Number(event.code.slice(5));
-  if (/^Numpad[1-8]$/.test(event.code)) return Number(event.code.slice(6));
-  if (/^[1-8]$/.test(event.key)) return Number(event.key);
+  if (/^Digit[1-9]$/.test(event.code)) return Number(event.code.slice(5));
+  if (event.code === "Digit0") return 10;
+  if (/^Numpad[1-9]$/.test(event.code)) return Number(event.code.slice(6));
+  if (event.code === "Numpad0") return 10;
+  if (/^[1-9]$/.test(event.key)) return Number(event.key);
+  if (event.key === "0") return 10;
   return null;
 }

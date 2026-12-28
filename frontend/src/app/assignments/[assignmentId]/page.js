@@ -2,21 +2,42 @@
 
 import { fetchCourse } from '@/lib/courses-api';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { fetchAssignment, unlinkAssignmentMaterial, updateAssignmentMaterial, updateAssignmentCompletion } from '@/lib/assignments-api';
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { fetchCourseMaterialFile } from '@/lib/course-materials-api';
-import { PageBreadcrumb } from "@/components/navigation/page-breadcrumb";
-import { formatWallClockDate } from "@/lib/date-helpers";
-import { Edit as EditIcon, ExternalLinkIcon, CheckIcon } from "lucide-react";
+import { usePageBreadcrumb } from "@/components/providers/breadcrumb-provider";
+import { formatWallClockDate, parseWallClockDate } from "@/lib/date-helpers";
+import {
+  Edit as EditIcon,
+  ExternalLinkIcon,
+  CheckIcon,
+  ClockIcon,
+  LayoutGridIcon,
+  BarChart3Icon,
+  FileTextIcon,
+  ChevronRightIcon,
+  PlusIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { EditAssignmentDialog } from "@/components/assignments/edit-assignment-dialog";
 import { LinkMaterialDialog } from "@/components/assignments/link-material-dialog";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { AssignmentSubtasksCard } from "@/components/assignments/assignment-subtasks-card";
 import { useWheelActions } from "@/components/providers/action-wheel-provider";
+import { getDueMeta } from "@/components/dashboard/dashboard-shared";
+
+function formatCountdown(dueAt) {
+  if (!dueAt) return null;
+  const due = parseWallClockDate(dueAt);
+  const diffMs = due - new Date();
+  const past = diffMs < 0;
+  const abs = Math.abs(diffMs);
+  const days = Math.floor(abs / (24 * 60 * 60 * 1000));
+  const hours = Math.floor((abs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const label = `${String(days).padStart(2, "0")}d ${String(hours).padStart(2, "0")}h`;
+  return past ? `${label} overdue` : label;
+}
 
 const DOCX_MIME_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -28,7 +49,6 @@ const VIEWER_SIZE_CLASS = "h-[70vh] md:h-[75vh] lg:h-[80vh] max-h-[900px]";
 export default function AssignmentDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [course, setCourse] = useState(null);
   const [assignment, setAssignment] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -261,6 +281,15 @@ export default function AssignmentDetailPage() {
   );
   useWheelActions("assignment-detail", wheelActions);
 
+  const breadcrumbSegments = assignment
+    ? [
+        { label: "Courses", href: "/courses" },
+        ...(course ? [{ label: course.code, href: `/courses/${course.id}` }] : []),
+        { label: assignment.title },
+      ]
+    : null;
+  usePageBreadcrumb(breadcrumbSegments);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
@@ -285,401 +314,163 @@ export default function AssignmentDetailPage() {
     );
   }
 
-  const isFromDashboard = searchParams.get('from') === 'dashboard';
-  
-  // Build breadcrumb items only after assignment is confirmed to exist
-  let breadcrumbItems = [];
-  
-  if (isFromDashboard) {
-    breadcrumbItems.push(
-      { label: "Dashboard", href: "/dashboard" },
-      { label: "Courses", href: "/courses" }
-    );
-  } else {
-    breadcrumbItems.push(
-      { label: "Courses", href: "/courses" }
-    );
-  }
-  
-  if (course) {
-    breadcrumbItems.push(
-      { label: course.name, href: `/courses/${course.id}` }
-    );
-  }
-  
-  breadcrumbItems.push(
-    { label: assignment.name }
-  );
+  const statusMeta = assignment.is_completed
+    ? { label: "Done", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" }
+    : getDueMeta(assignment.due_at);
+  const dueDate = assignment.due_at ? parseWallClockDate(assignment.due_at) : null;
 
   return (
-    <div className="w-full max-w-none mx-auto p-4 pb-24 md:p-6 lg:p-8">
-      <PageBreadcrumb items={breadcrumbItems} />
-      <Card className="mb-6">
-        <EditAssignmentDialog
-          assignment={assignment}
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          onUpdated={handleAssignmentUpdated}
-        />
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle className="text-2xl font-bold">{course?.name ? `${course.name}: ` : ''}
-               {assignment.title}</CardTitle>
-            <div className="flex items-center gap-2">
-              <Button
-                variant={assignment.is_completed ? "outline" : "default"}
-                size="sm"
-                onClick={handleToggleCompletion}
-                disabled={isTogglingCompletion}
-              >
-                <CheckIcon className="h-4 w-4 mr-2" />
-                {isTogglingCompletion
-                  ? 'Updating...'
-                  : assignment.is_completed
-                  ? 'Mark Incomplete'
-                  : 'Mark Complete'}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEditOpen(true)}
-              >
-                <EditIcon className="h-4 w-4 mr-2" />
-                Edit
-              </Button>
-            </div>
+    <div className="flex-1 px-9 py-[26px] pb-24 md:pb-[26px]">
+      <EditAssignmentDialog
+        assignment={assignment}
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        onUpdated={handleAssignmentUpdated}
+      />
+
+      <div className="flex flex-col gap-[18px]">
+        <div className="flex w-full items-start justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <p className="font-mono text-[11px] text-muted-foreground uppercase">
+              Assignments{assignment.assignment_type ? ` / ${assignment.assignment_type}` : ""}
+            </p>
+            <h1 className="text-[30px] leading-[34px] font-bold tracking-tight text-foreground">
+              {assignment.title}
+            </h1>
+            {course && <p className="text-[15px] text-muted-foreground">{course.code} &middot; {course.name}</p>}
+            {completionError && <p className="text-sm text-destructive">{completionError}</p>}
           </div>
-          {completionError && (
-            <p className="text-sm text-destructive mt-2">{completionError}</p>
-          )}
-        </CardHeader>
-          <CardContent>
-            <div className="flex flex-col lg:flex-row lg:items-start gap-6 lg:gap-8 xl:gap-10">
-              <div className="order-2 lg:order-1 flex-1 min-w-0">
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant={assignment.is_completed ? "outline" : "default"}
+              size="sm"
+              onClick={handleToggleCompletion}
+              disabled={isTogglingCompletion}
+            >
+              <CheckIcon className="h-4 w-4 mr-2" />
+              {isTogglingCompletion ? "Updating..." : assignment.is_completed ? "Mark Incomplete" : "Mark Complete"}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+              <EditIcon className="h-4 w-4 mr-2" />
+              Edit assignment
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="rounded-[14px] border border-border bg-card p-4">
+            <div className="flex items-center justify-between">
+              <p className="font-mono text-xs text-muted-foreground">DUE IN</p>
+              <ClockIcon className="size-[18px] text-muted-foreground" />
+            </div>
+            <p className="mt-2 font-mono text-2xl font-semibold text-foreground">
+              {formatCountdown(assignment.due_at) ?? "\u2014"}
+            </p>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              {dueDate
+                ? dueDate.toLocaleString("en-US", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })
+                : "No due date"}
+            </p>
+          </div>
+
+          <div className="rounded-[14px] border border-border bg-card p-4">
+            <div className="flex items-center justify-between">
+              <p className="font-mono text-xs text-muted-foreground">STATUS</p>
+              <LayoutGridIcon className="size-[18px] text-muted-foreground" />
+            </div>
+            <span className={`mt-2 inline-block rounded-md px-2 py-1 text-[11px] font-semibold ${statusMeta.className}`}>
+              {statusMeta.label}
+            </span>
+            {assignment.is_completed && assignment.completed_at && (
+              <p className="mt-1 text-[13px] text-muted-foreground">
+                Completed {formatWallClockDate(assignment.completed_at)}
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-[14px] border border-border bg-card p-4">
+            <div className="flex items-center justify-between">
+              <p className="font-mono text-xs text-muted-foreground">SCORE</p>
+              <BarChart3Icon className="size-[18px] text-muted-foreground" />
+            </div>
+            <p className="mt-2 font-mono text-2xl font-semibold text-foreground">
+              {assignment.score_earned ?? "\u2014"} / {assignment.points ?? "\u2014"}
+            </p>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              {assignment.score_earned != null ? "Graded" : "Not graded yet"}
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-[18px] lg:grid-cols-[1fr_360px]">
+          <div>
+            {selectedViewerMaterial ? (
               <div>
-                {selectedViewerMaterial && (
-                  <h4 className="font-medium mb-2">Document</h4>
-                )}
-
-                {selectedViewerMaterial ? (
-                  isMobile ? (
-                    <Card>
-                      <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between">
-                        <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">
-                          {selectedViewerMaterial.name}
-                        </span>
-
-                        <Link
-                          href={`/courses/${assignment.course_id}/materials/${selectedViewerMaterial.material_id}`}
-                          className="shrink-0"
-                        >
-                          <Button size="sm" className="w-full sm:w-auto">
-                            <ExternalLinkIcon className="h-4 w-4 mr-2" />
-                            Open document
-                          </Button>
-                        </Link>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <Card className="overflow-hidden">
-                      <CardContent className="p-4">
-                        <div className="mb-3">
-                          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                            Viewing: {selectedViewerMaterial.name}
-                          </span>
-                        </div>
-
-                        {viewerLoading ? (
-                          <div className={`flex items-center justify-center ${VIEWER_SIZE_CLASS}`}>
-                            <p className="text-gray-500">Loading document...</p>
-                          </div>
-                        ) : viewerError ? (
-                          <div className={`flex items-center justify-center ${VIEWER_SIZE_CLASS}`}>
-                            <p className="text-red-500 text-center">{viewerError}</p>
-                          </div>
-                        ) : viewerBlob ? (
-                          viewerMimeType?.startsWith('application/pdf') ? (
-                            <div className={`w-full border rounded overflow-hidden ${VIEWER_SIZE_CLASS}`}>
-                              <iframe
-                                src={viewerObjectUrl}
-                                title={selectedViewerMaterial.name}
-                                className="w-full h-full border-0"
-                              />
-                            </div>
-                          ) : viewerMimeType === DOCX_MIME_TYPE ? (
-                            <div
-                              ref={docxContainerRef}
-                              className={`docx-viewer w-full overflow-y-auto border rounded p-4 bg-white text-black ${VIEWER_SIZE_CLASS}`}
-                              aria-label={`DOCX document viewer for ${selectedViewerMaterial.name}`}
-                            />
-                          ) : (
-                            <div className={`flex flex-col items-center justify-center p-4 text-center ${VIEWER_SIZE_CLASS}`}>
-                              <p className="text-gray-500 mb-4">
-                                Preview is currently available for PDF and DOCX files only.
-                              </p>
-                              <Link
-                                href={`/courses/${assignment.course_id}/materials/${selectedViewerMaterial.material_id}`}
-                              >
-                                <Button size="sm">
-                                  <ExternalLinkIcon className="h-4 w-4 mr-2" />
-                                  Open document
-                                </Button>
-                              </Link>
-                            </div>
-                          )
-                        ) : (
-                          <div className={`flex items-center justify-center ${VIEWER_SIZE_CLASS}`}>
-                            <p className="text-gray-500 text-center">
-                              Preview is currently available for PDF and DOCX files only.
-                            </p>
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
-                  )
-                ) : (
-                  <Card className="p-4">
-                    <p className="text-gray-500 dark:text-gray-400">
-                      No material selected for viewer
-                    </p>
-                  </Card>
-                )}
-              </div>
-            </div>
-              <div className="order-1 lg:order-2 w-full lg:w-[340px] shrink-0 lg:max-h-[80vh] lg:overflow-y-auto lg:self-start lg:-mx-1 lg:px-1 scrollbar-hide">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4 mb-6">
-                  {course && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                        Course
-                      </h3>
-                      <p className="text-lg font-semibold">
-                        {course.name}
-                      </p>
-                    </div>
-                  )}
-
-                  {assignment.assignment_type && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                        Type
-                      </h3>
-                      <Badge variant="secondary" className="mt-1">
-                        {assignment.assignment_type}
-                      </Badge>
-                    </div>
-                  )}
-
-                  {assignment.due_at && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                        Due Date
-                      </h3>
-                      <p className="text-lg">
-                       {formatWallClockDate(assignment.due_at)}
-                      </p>
-                    </div>
-                  )}
-
-                  {assignment.is_completed !== undefined && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                        Status
-                      </h3>
-                      <Badge
-                        variant={assignment.is_completed ? "default" : "outline"}
-                        className="mt-1"
-                      >
-                        {assignment.is_completed ? 'Completed' : 'Pending'}
-                      </Badge>
-                    </div>
-                  )}
-
-                  {assignment.score_earned != null && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                        Score
-                      </h3>
-                      <p className="text-lg font-semibold">
-                        {assignment.score_earned}
-                        {assignment.points != null ? ` / ${assignment.points}` : ""}
-                      </p>
-                    </div>
-                  )}
-
-                  {assignment.category && (
-                    <div>
-                      <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-                        Grading Category
-                      </h3>
-                      <Badge variant="secondary" className="mt-1">
-                        {assignment.category.name} ({assignment.category.weight_percent}%)
-                      </Badge>
-                    </div>
-                  )}
-                </div>
-
-                {assignment.description && (
-                  <div>
-                    <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">
-                      Description
-                    </h3>
-                    <p className="text-gray-700 dark:text-gray-300 whitespace-pre-line">
-                      {assignment.description}
-                    </p>
+                {isMobile ? (
+                  <Link href={`/courses/${assignment.course_id}/materials/${selectedViewerMaterial.material_id}`}>
+                    <Button size="sm" className="w-full">
+                      <ExternalLinkIcon className="h-4 w-4 mr-2" />
+                      Open document
+                    </Button>
+                  </Link>
+                ) : viewerLoading ? (
+                  <div className={`flex items-center justify-center ${VIEWER_SIZE_CLASS}`}>
+                    <p className="text-muted-foreground">Loading document...</p>
                   </div>
-                )}
-
-                <div className="mt-8">
-                  <AssignmentSubtasksCard
-                    assignmentId={assignment.id}
-                    generateActionRef={generateSubtasksRef}
-                    onGeneratingChange={setSubtasksGenerating}
-                  />
-                </div>
-
-                {/* Existing linked materials section continues here */}
-
-          {assignment.linked_materials?.length > 0 ? (
-            <div className="mt-8">
-              <div className="flex flex-col gap-3 mb-4">
-                <h3 className="text-lg font-semibold text-gray-700 dark:text-gray-300">
-                  Linked Materials
-                </h3>
-                <LinkMaterialDialog
-                  assignment={assignment}
-                  token={token}
-                  onLinked={handleAssignmentUpdated}
-                  open={linkMaterialOpen}
-                  onOpenChange={setLinkMaterialOpen}
-                />
-              </div>
-              <div className="space-y-3">
-                {assignment.linked_materials.map((material) => (
-                <Card
-                  key={material.material_id}
-                  onClick={() => setSelectedViewerMaterialId(material.material_id)}
-                  className={`p-3 cursor-pointer transition-colors ${
-                    effectiveViewerMaterialId === material.material_id
-                      ? 'ring-2 ring-primary border-primary bg-muted/50'
-                      : 'hover:bg-muted/30'
-                  }`}
-                >
-                    <div className="flex flex-col gap-3">
-                      <div>
-                        <h4 className="font-medium">
-                          {material.name}
-                        </h4>
-
-                        {material.material_type && (
-                          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                            {material.material_type}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {material.relationship_type && (
-                          <Badge variant="secondary" className="text-xs">
-                            {material.relationship_type}
-                          </Badge>
-                        )}
-
-                        {material.is_primary && (
-                          <Badge variant="default" className="text-xs">
-                            Primary
-                          </Badge>
-                        )}
-
-                        {!material.is_primary && (
-                          <Button
-                          variant='outline'
-                          size='sm'
-                          onClick={async (event) =>{
-                            event.stopPropagation();
-
-                            setMakePrimaryError('');
-                            setMakingPrimary(material.material_id);
-
-                            try{
-                              const token = localStorage.getItem('access_token');
-
-                              await updateAssignmentMaterial(
-                                assignment.id,
-                                material.material_id,
-                                {is_primary: true},
-                                token
-                              );
-
-                              const refreshedAssignment = await fetchAssignment(
-                                assignment.id,
-                                token
-                              );
-
-                              setAssignment(refreshedAssignment);
-                            } catch (e){
-                              setMakePrimaryError(
-                                e.message || "Failed to make material primary"
-                              );
-                            } finally {
-                              setMakingPrimary(null);
-                            }
-                          }}
-
-                          disabled={makingPrimary === material.material_id}
-                          >
-                          {makingPrimary === material.material_id
-                            ? 'Updating...'
-                            : 'Make Primary'
-                          }
-                          </Button>
-                        )}
-                        
-                        <Button 
-                          variant="outline" 
-                          size="sm"
-                          onClick={async (event) => {
-                            event.stopPropagation();
-                            setUnlinkError('');
-                            setUnlinking(material.material_id);
-                            
-                            try {
-                              const token = localStorage.getItem('access_token');
-                              await unlinkAssignmentMaterial(assignment.id, material.material_id, token);
-                              
-                              // Refresh assignment to get updated linked materials
-                              const refreshedAssignment = await fetchAssignment(assignment.id, token);
-                              setAssignment(refreshedAssignment);
-                            } catch (err) {
-                              setUnlinkError(err.message || 'Failed to unlink material');
-                            } finally {
-                              setUnlinking(null);
-                            }
-                          }}
-                          disabled={unlinking === material.material_id}
-                        >
-                          {unlinking === material.material_id ? 'Unlinking...' : 'Unlink'}
-                        </Button>
-                      </div>
+                ) : viewerError ? (
+                  <div className={`flex items-center justify-center ${VIEWER_SIZE_CLASS}`}>
+                    <p className="text-center text-destructive">{viewerError}</p>
+                  </div>
+                ) : viewerBlob ? (
+                  viewerMimeType?.startsWith('application/pdf') ? (
+                    <div className={`w-full overflow-hidden rounded border border-border ${VIEWER_SIZE_CLASS}`}>
+                      <iframe src={viewerObjectUrl} title={selectedViewerMaterial.name} className="h-full w-full border-0" />
                     </div>
-                    {unlinkError && (
-                      <p className="text-red-500 text-sm mt-2">Error: {unlinkError}</p>
-                    )}
-
-                    {makePrimaryError && (
-                      <p className='text-red-500 text-sm mt-2'>
-                        Error: {makePrimaryError}
-                      </p>
-                    )}
-                  </Card>
-                ))}
+                  ) : viewerMimeType === DOCX_MIME_TYPE ? (
+                    <div
+                      ref={docxContainerRef}
+                      className={`docx-viewer w-full overflow-y-auto rounded border border-border bg-white p-4 text-black ${VIEWER_SIZE_CLASS}`}
+                      aria-label={`DOCX document viewer for ${selectedViewerMaterial.name}`}
+                    />
+                  ) : (
+                    <div className={`flex flex-col items-center justify-center p-4 text-center ${VIEWER_SIZE_CLASS}`}>
+                      <p className="mb-4 text-muted-foreground">Preview is currently available for PDF and DOCX files only.</p>
+                      <Link href={`/courses/${assignment.course_id}/materials/${selectedViewerMaterial.material_id}`}>
+                        <Button size="sm">
+                          <ExternalLinkIcon className="h-4 w-4 mr-2" />
+                          Open document
+                        </Button>
+                      </Link>
+                    </div>
+                  )
+                ) : null}
               </div>
-            </div>
-          ) : (
-            <div className="mt-8">
-              <div className="flex flex-col gap-3 mb-4">
-                <h3 className="text-lg font-semibold text-gray-700 dark:text-gray-300">
-                  Linked Materials
+            ) : (
+              <div className={`flex items-center justify-center rounded-[14px] border border-dashed border-border ${VIEWER_SIZE_CLASS}`}>
+                <p className="text-muted-foreground">No material selected for viewer</p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-[18px]">
+            {assignment.description && (
+              <div className="rounded-[14px] border border-border bg-card p-4">
+                <h3 className="mb-2 text-sm font-semibold text-foreground">Description</h3>
+                <p className="whitespace-pre-line text-sm text-muted-foreground">{assignment.description}</p>
+              </div>
+            )}
+
+            <div className="rounded-[14px] border border-border bg-card p-[17px]">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <FileTextIcon className="size-[17px]" />
+                  Linked materials
                 </h3>
                 <LinkMaterialDialog
                   assignment={assignment}
@@ -687,20 +478,104 @@ export default function AssignmentDetailPage() {
                   onLinked={handleAssignmentUpdated}
                   open={linkMaterialOpen}
                   onOpenChange={setLinkMaterialOpen}
+                  trigger={
+                    <button type="button" className="text-muted-foreground hover:text-foreground" aria-label="Link material">
+                      <PlusIcon className="size-4" />
+                    </button>
+                  }
                 />
               </div>
 
-              <Card className="p-4">
-                <p className="text-gray-500 dark:text-gray-400">
-                  No materials linked to this assignment yet.
-                </p>
-              </Card>
+              {linkedMaterials.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No materials linked to this assignment yet.</p>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  {linkedMaterials.map((material) => (
+                    <button
+                      key={material.material_id}
+                      type="button"
+                      onClick={() => setSelectedViewerMaterialId(material.material_id)}
+                      className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] ${
+                        effectiveViewerMaterialId === material.material_id
+                          ? "bg-accent text-foreground"
+                          : "text-foreground hover:bg-accent/50"
+                      }`}
+                    >
+                      <FileTextIcon className="size-[13px] shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate font-medium">{material.name}</span>
+                      {material.is_primary && (
+                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                          Primary
+                        </span>
+                      )}
+                      <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {linkedMaterials.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  {!selectedViewerMaterial?.is_primary && selectedViewerMaterial && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        setMakePrimaryError('');
+                        setMakingPrimary(selectedViewerMaterial.material_id);
+                        try {
+                          const token = localStorage.getItem('access_token');
+                          await updateAssignmentMaterial(assignment.id, selectedViewerMaterial.material_id, { is_primary: true }, token);
+                          const refreshedAssignment = await fetchAssignment(assignment.id, token);
+                          setAssignment(refreshedAssignment);
+                        } catch (e) {
+                          setMakePrimaryError(e.message || "Failed to make material primary");
+                        } finally {
+                          setMakingPrimary(null);
+                        }
+                      }}
+                      disabled={makingPrimary === selectedViewerMaterial?.material_id}
+                    >
+                      {makingPrimary === selectedViewerMaterial?.material_id ? "Updating..." : "Make primary"}
+                    </Button>
+                  )}
+                  {selectedViewerMaterial && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        setUnlinkError('');
+                        setUnlinking(selectedViewerMaterial.material_id);
+                        try {
+                          const token = localStorage.getItem('access_token');
+                          await unlinkAssignmentMaterial(assignment.id, selectedViewerMaterial.material_id, token);
+                          const refreshedAssignment = await fetchAssignment(assignment.id, token);
+                          setAssignment(refreshedAssignment);
+                        } catch (err) {
+                          setUnlinkError(err.message || 'Failed to unlink material');
+                        } finally {
+                          setUnlinking(null);
+                        }
+                      }}
+                      disabled={unlinking === selectedViewerMaterial?.material_id}
+                    >
+                      {unlinking === selectedViewerMaterial?.material_id ? "Unlinking..." : "Unlink"}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {unlinkError && <p className="mt-2 text-sm text-destructive">{unlinkError}</p>}
+              {makePrimaryError && <p className="mt-2 text-sm text-destructive">{makePrimaryError}</p>}
             </div>
-          )}
+
+            <AssignmentSubtasksCard
+              assignmentId={assignment.id}
+              generateActionRef={generateSubtasksRef}
+              onGeneratingChange={setSubtasksGenerating}
+            />
           </div>
-          </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

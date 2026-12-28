@@ -5,6 +5,7 @@ import {
   getCatalogEntriesForPage,
   getCatalogEntry,
   GLOBAL_PAGE_KEY,
+  MAX_WHEEL_ACTIONS,
   WHEEL_PAGE_KEYS,
   WHEEL_PAGE_LABELS,
 } from "@/components/action-wheel/actions-catalog";
@@ -22,88 +23,65 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PlusIcon, XIcon, LockIcon } from "lucide-react";
 
-const SEGMENT_COUNTS = [4, 6, 8];
-// Mirrors action-wheel.jsx's DIAMETER_BY_SEGMENT_COUNT (same ratios, just
-// scaled down for a settings-panel preview): the wheel grows faster than
-// the per-segment angle shrinks, so the circles actually get bigger as
-// segments are added instead of shrinking to fit them.
-const PREVIEW_DIAMETER_BY_SEGMENT_COUNT = { 4: 110, 6: 180, 8: 260 };
-const PREVIEW_RING_RADIUS_FRACTION = 0.72;
-const PREVIEW_MIN_BUTTON_SIZE = 24;
-const PREVIEW_MAX_BUTTON_SIZE = 56;
-const ACTIVATIONS = [
-  { value: "hover", label: "Hover" },
-  { value: "click", label: "Click" },
-];
+// Mirrors action-wheel.jsx's ringRadiusForCount/CARD_WIDTH/CARD_HEIGHT/
+// HUB_SIZE (same layout, scaled down ~0.56x for a settings-panel preview):
+// cards sit evenly around a full circle centered on a hub, auto-sized to
+// however many actions are in the list, same as the real wheel.
+const PREVIEW_CARD_WIDTH = 96;
+const PREVIEW_CARD_HEIGHT = 44;
+const PREVIEW_HUB_SIZE = 64;
+const PREVIEW_MIN_RING_RADIUS = 85;
+const PREVIEW_RING_PADDING = 1.1;
+const PREVIEW_CARD_BOUNDING_RADIUS = Math.hypot(PREVIEW_CARD_WIDTH / 2, PREVIEW_CARD_HEIGHT / 2);
 const PAGE_OPTIONS = WHEEL_PAGE_KEYS.filter((key) => key !== GLOBAL_PAGE_KEY);
 
-// Swaps whatever occupies fromKey/toKey within a single slot map (move semantics
-// when the target is empty, swap when it's occupied). Used for both drag-and-drop
-// reordering and the "assign to a slot that already holds something else" case.
-function swapSlotEntries(map, fromKey, toKey) {
-  const next = { ...map };
-  const a = next[fromKey];
-  const b = next[toKey];
-  if (b === undefined) delete next[fromKey];
-  else next[fromKey] = b;
-  if (a === undefined) delete next[toKey];
-  else next[toKey] = a;
-  return next;
+function previewRingRadius(count) {
+  if (count <= 1) return PREVIEW_MIN_RING_RADIUS;
+  const required = (PREVIEW_CARD_BOUNDING_RADIUS * PREVIEW_RING_PADDING) / Math.sin(Math.PI / count);
+  return Math.max(PREVIEW_MIN_RING_RADIUS, required);
 }
 
-// Builds the next slot map for assigning actionId to slot, starting from the full
-// current effective map (so slots outside the active segmentCount survive), and
-// clearing actionId from any other slot it already occupied (move semantics).
-function withAssignment(currentMap, slot, actionId) {
-  const next = { ...currentMap };
-  const slotKey = String(slot);
-  if (!actionId) {
-    delete next[slotKey];
-    return next;
-  }
-  for (const key of Object.keys(next)) {
-    if (key !== slotKey && next[key] === actionId) delete next[key];
-  }
-  next[slotKey] = actionId;
-  return next;
+// Moves fromId to sit where toId currently is, within an ordered id list.
+function moveId(list, fromId, toId) {
+  if (fromId === toId) return list;
+  const withoutFrom = list.filter((id) => id !== fromId);
+  const toIndex = withoutFrom.indexOf(toId);
+  if (toIndex === -1) return list;
+  withoutFrom.splice(toIndex, 0, fromId);
+  return withoutFrom;
 }
 
-function SegmentButton({
-  slot,
-  size,
-  actionId,
+function ActionCard({
+  id,
+  position,
+  width,
+  height,
   reserved,
   showLabels,
   showNumbers,
-  availableEntries,
-  onAssign,
-  onRemove,
   draggable,
-  onDragStartSlot,
-  onDropSlot,
+  onDragStartId,
+  onDropOnId,
   isDragging,
+  onRemove,
 }) {
-  const entry = actionId ? getCatalogEntry(actionId) : null;
+  const entry = getCatalogEntry(id);
   const Icon = entry?.icon;
+  const label = entry?.label ?? id;
 
-  // Always a perfect circle (equal width/height, never an oval) - the label
-  // is shown only as a hover tooltip, not inline, so it never stretches the
-  // button, matching the real wheel's action-wheel.jsx.
-  const button = (
-    <button
-      type="button"
-      draggable={draggable && !!entry}
+  const card = (
+    <div
+      draggable={draggable}
       onDragStart={(event) => {
-        if (!draggable || !entry) return;
+        if (!draggable) return;
         event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", String(slot));
-        onDragStartSlot?.(slot);
+        event.dataTransfer.setData("text/plain", id);
+        onDragStartId?.(id);
       }}
       onDragOver={(event) => {
         if (reserved) return;
@@ -112,177 +90,178 @@ function SegmentButton({
       onDrop={(event) => {
         if (reserved) return;
         event.preventDefault();
-        onDropSlot?.(slot, event);
+        onDropOnId?.(id);
       }}
-      style={{ width: size, height: size }}
-      className={`relative flex items-center justify-center rounded-full border transition-colors ${
+      style={{ width, height }}
+      className={`relative flex flex-col items-center justify-center gap-1 rounded-xl border transition-colors ${
         reserved
           ? "cursor-default border-dashed border-muted-foreground/40 bg-muted/40 text-muted-foreground"
-          : entry
-            ? "border-primary/40 bg-primary/5 hover:bg-primary/10"
-            : "border-dashed border-muted-foreground/30 text-muted-foreground hover:bg-muted/60"
+          : "border-primary/40 bg-primary/5"
       } ${isDragging ? "opacity-40" : ""}`}
     >
-      {reserved ? (
-        <LockIcon className="h-3.5 w-3.5" />
-      ) : Icon ? (
-        <Icon className="h-4 w-4" />
-      ) : (
-        <PlusIcon className="h-4 w-4" />
+      {reserved ? <LockIcon className="h-3.5 w-3.5" /> : Icon ? <Icon className="h-4 w-4" /> : null}
+      {showLabels && (
+        <span className="pointer-events-none px-1 text-center text-[11px] font-medium leading-tight">{label}</span>
       )}
       {showNumbers && (
-        <span className="absolute -top-1 -right-1 rounded-full bg-background px-1 text-[9px] text-muted-foreground ring-1 ring-border">
-          {slot}
+        <span className="pointer-events-none absolute -top-1.5 -right-1.5 rounded-full bg-background px-1 text-[9px] text-muted-foreground ring-1 ring-border">
+          {position}
         </span>
       )}
-    </button>
+      {!reserved && (
+        <button
+          type="button"
+          draggable={false}
+          aria-label={`Remove ${label}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+          className="absolute -top-1.5 -left-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-background text-muted-foreground ring-1 ring-border hover:bg-destructive hover:text-destructive-foreground"
+        >
+          <XIcon className="h-2.5 w-2.5" />
+        </button>
+      )}
+    </div>
   );
-
-  const tooltipLabel = reserved
-    ? `Reserved by global action: ${entry?.label}`
-    : entry
-      ? entry.label
-      : "Empty";
 
   if (reserved) {
     return (
       <Tooltip>
-        <TooltipTrigger asChild>
-          <div className="relative">{button}</div>
-        </TooltipTrigger>
-        <TooltipContent>{tooltipLabel}</TooltipContent>
+        <TooltipTrigger asChild>{card}</TooltipTrigger>
+        <TooltipContent>{`Reserved by global action: ${label}`}</TooltipContent>
       </Tooltip>
     );
   }
 
-  const triggerDiv = <div className="relative">{button}</div>;
-  const dropdownContent = (
-    <DropdownMenuContent align="center">
-      {availableEntries.map((candidate) => (
-        <DropdownMenuItem key={candidate.id} onSelect={() => onAssign(candidate.id)}>
-          <candidate.icon className="h-4 w-4" />
-          {candidate.label}
-        </DropdownMenuItem>
-      ))}
-      {availableEntries.length === 0 && (
-        <DropdownMenuItem disabled>No more actions available</DropdownMenuItem>
-      )}
-      {entry && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => onRemove()}>
-            <XIcon className="h-4 w-4" />
-            Remove
-          </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  );
-
+  // The label is already shown inline on the card when showLabels is on, so
+  // the hover tooltip is only needed to surface it when labels are hidden.
   if (!showLabels) {
     return (
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>{triggerDiv}</DropdownMenuTrigger>
-        {dropdownContent}
-      </DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>{card}</TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
     );
   }
 
-  // Nest the tooltip trigger and the dropdown trigger around the same
-  // actual element (both are Radix "asChild" Slots) so hovering shows the
-  // label while clicking still opens the assignment menu.
-  return (
-    <Tooltip>
-      <DropdownMenu>
-        <TooltipTrigger asChild>
-          <DropdownMenuTrigger asChild>{triggerDiv}</DropdownMenuTrigger>
-        </TooltipTrigger>
-        {dropdownContent}
-      </DropdownMenu>
-      <TooltipContent>{tooltipLabel}</TooltipContent>
-    </Tooltip>
-  );
+  return card;
 }
 
-function WheelPreview({
-  segmentCount,
-  displaySlots,
-  editableSlots,
-  reservedSlots,
-  catalogEntries,
-  showLabels,
-  showNumbers,
-  onAssign,
-  onRemove,
-  onReorder,
-}) {
-  const [draggingSlot, setDraggingSlot] = React.useState(null);
-  const diameter = PREVIEW_DIAMETER_BY_SEGMENT_COUNT[segmentCount] ?? 180;
-  const radius = diameter / 2;
-  const centerY = radius;
-  const hubX = 24;
-  const width = hubX + radius + 24;
-  const ringR = radius * PREVIEW_RING_RADIUS_FRACTION;
-  // Chord width available per segment at the ring radius - this is what
-  // makes the circles actually grow as segments are added: the preview's
-  // diameter grows faster than the per-segment angle shrinks (same
-  // approach as action-wheel.jsx).
-  const wedgeAngle = 180 / segmentCount;
-  const chordWidth = 2 * ringR * Math.sin(wedgeAngle * (Math.PI / 180) / 2) * 0.85;
-  const size = Math.min(PREVIEW_MAX_BUTTON_SIZE, Math.max(PREVIEW_MIN_BUTTON_SIZE, chordWidth));
-  const editable = editableSlots ?? displaySlots;
+function WheelPreview({ ids, reservedIds, showLabels, showNumbers, onRemove, onReorder }) {
+  const [draggingId, setDraggingId] = React.useState(null);
+  const count = ids.length;
+  const ringR = previewRingRadius(count);
+
+  // Cards sit evenly around a full circle, starting straight up and going
+  // clockwise, same geometry as the real wheel's slotPosition in
+  // action-wheel.jsx.
+  const slotPosition = (index) => {
+    const angle = (-90 + index * (360 / count)) * (Math.PI / 180);
+    return { x: ringR * Math.cos(angle), y: ringR * Math.sin(angle) };
+  };
+
+  const maxX = count === 0 ? PREVIEW_HUB_SIZE / 2 : Math.max(...ids.map((_, i) => Math.abs(slotPosition(i).x))) + PREVIEW_CARD_WIDTH / 2;
+  const maxY = count === 0 ? PREVIEW_HUB_SIZE / 2 : Math.max(...ids.map((_, i) => Math.abs(slotPosition(i).y))) + PREVIEW_CARD_HEIGHT / 2;
+  const boxWidth = maxX * 2;
+  const boxHeight = maxY * 2;
+  const centerX = boxWidth / 2;
+  const centerY = boxHeight / 2;
 
   return (
-    <div className="relative mx-auto" style={{ width, height: centerY * 2 }}>
-      {/* Dashed line marks the wheel's flat edge (hub side) - the wheel
-          itself is a half-circle opening to the right, not a full circle. */}
+    <div className="relative mx-auto" style={{ width: boxWidth, height: boxHeight }}>
+      <svg className="pointer-events-none absolute inset-0" width={boxWidth} height={boxHeight} aria-hidden="true">
+        {ids.map((id, index) => {
+          const { x, y } = slotPosition(index);
+          return (
+            <line
+              key={id}
+              x1={centerX}
+              y1={centerY}
+              x2={centerX + x}
+              y2={centerY + y}
+              stroke="currentColor"
+              strokeWidth={1}
+              strokeDasharray="3 4"
+              className="text-border"
+            />
+          );
+        })}
+      </svg>
+
       <div
-        className="absolute border-l border-dashed border-border"
-        style={{ left: hubX, top: 16, bottom: 16 }}
-      />
-      {Array.from({ length: segmentCount }, (_, i) => i + 1).map((slot) => {
-        // Midpoint of each wedge's slice across a 180 degree sweep (-90..+90),
-        // matching the real wheel's geometry in action-wheel.jsx.
-        const angle = ((slot - 0.5) / segmentCount) * Math.PI - Math.PI / 2;
-        const x = hubX + ringR * Math.cos(angle);
-        const y = centerY + ringR * Math.sin(angle);
-        const reserved = reservedSlots?.has(slot);
-        const actionId = reserved ? displaySlots[String(slot)] : editable[String(slot)];
-        const usedIds = new Set(Object.values(editable));
-        const availableEntries = catalogEntries.filter(
-          (candidate) => candidate.id === actionId || !usedIds.has(candidate.id)
-        );
+        aria-hidden="true"
+        className="absolute flex items-center justify-center rounded-full bg-sidebar-primary text-sidebar-primary-foreground"
+        style={{
+          left: centerX - PREVIEW_HUB_SIZE / 2,
+          top: centerY - PREVIEW_HUB_SIZE / 2,
+          width: PREVIEW_HUB_SIZE,
+          height: PREVIEW_HUB_SIZE,
+        }}
+      >
+        <PlusIcon className="h-4 w-4" />
+      </div>
+
+      {ids.map((id, index) => {
+        const { x, y } = slotPosition(index);
+        const reserved = reservedIds?.has(id);
 
         return (
           <div
-            key={slot}
+            key={id}
             className="absolute"
-            style={{ left: x, top: y, transform: "translate(-50%, -50%)" }}
+            style={{ left: centerX + x - PREVIEW_CARD_WIDTH / 2, top: centerY + y - PREVIEW_CARD_HEIGHT / 2 }}
           >
-            <SegmentButton
-              slot={slot}
-              size={size}
-              actionId={actionId}
+            <ActionCard
+              id={id}
+              position={index + 1}
+              width={PREVIEW_CARD_WIDTH}
+              height={PREVIEW_CARD_HEIGHT}
               reserved={reserved}
               showLabels={showLabels}
               showNumbers={showNumbers}
-              availableEntries={availableEntries}
-              onAssign={(id) => onAssign(slot, id)}
-              onRemove={() => onRemove(slot)}
               draggable={!reserved}
-              isDragging={draggingSlot === slot}
-              onDragStartSlot={setDraggingSlot}
-              onDropSlot={(targetSlot) => {
-                if (draggingSlot !== null && draggingSlot !== targetSlot) {
-                  onReorder(draggingSlot, targetSlot);
+              isDragging={draggingId === id}
+              onDragStartId={setDraggingId}
+              onRemove={() => onRemove(id)}
+              onDropOnId={(targetId) => {
+                if (draggingId !== null && draggingId !== targetId && !reservedIds?.has(targetId)) {
+                  onReorder(draggingId, targetId);
                 }
-                setDraggingSlot(null);
+                setDraggingId(null);
               }}
             />
           </div>
         );
       })}
+
+      {count === 0 && (
+        <p className="absolute left-1/2 top-full mt-2 w-max -translate-x-1/2 text-xs text-muted-foreground">
+          No actions added yet.
+        </p>
+      )}
     </div>
+  );
+}
+
+function AddActionButton({ label, availableEntries, onAdd }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="sm" disabled={availableEntries.length === 0}>
+          <PlusIcon className="h-4 w-4" />
+          {label}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {availableEntries.map((entry) => (
+          <DropdownMenuItem key={entry.id} onSelect={() => onAdd(entry.id)}>
+            <entry.icon className="h-4 w-4" />
+            {entry.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -346,92 +325,52 @@ export default function ActionWheelSettings() {
   const {
     preferences,
     updatePreferences,
-    getEffectiveGlobalSlots,
-    getEffectivePageSlots,
-    setGlobalSlots,
-    setPageSlots,
-    resetGlobalSlots,
-    resetPageSlots,
+    getEffectiveGlobalActionIds,
+    getEffectivePageActionIds,
+    setGlobalActionIds,
+    setPageActionIds,
+    resetGlobalActionIds,
+    resetPageActionIds,
     resetAll,
   } = useActionWheelPreferences();
 
   const [selectedPageKey, setSelectedPageKey] = React.useState(PAGE_OPTIONS[0]);
 
-  const { segmentCount } = preferences;
-  const globalSlots = getEffectiveGlobalSlots();
-  const pageSlots = getEffectivePageSlots(selectedPageKey);
+  const globalIds = getEffectiveGlobalActionIds();
+  const pageIds = getEffectivePageActionIds(selectedPageKey);
   const globalCatalog = getCatalogEntriesForPage(GLOBAL_PAGE_KEY);
   const pageCatalog = getCatalogEntriesForPage(selectedPageKey);
 
-  const reservedByGlobal = React.useMemo(() => {
-    const slots = new Set();
-    for (let slot = 1; slot <= segmentCount; slot++) {
-      if (globalSlots[String(slot)]) slots.add(slot);
-    }
-    return slots;
-  }, [globalSlots, segmentCount]);
+  const globalIdSet = React.useMemo(() => new Set(globalIds), [globalIds]);
 
-  // Merged view used only for display in the page preview: a global
-  // assignment always wins over a page assignment in the same slot.
-  const mergedPageDisplaySlots = React.useMemo(() => {
-    const merged = { ...pageSlots };
-    for (const [slot, actionId] of Object.entries(globalSlots)) {
-      if (actionId) merged[slot] = actionId;
-    }
-    return merged;
-  }, [globalSlots, pageSlots]);
+  // Same merge the real wheel uses: global actions first, then this page's
+  // own actions (minus any already shown globally), capped at the max.
+  const pageDisplayIds = React.useMemo(() => {
+    const merged = [...globalIds, ...pageIds.filter((id) => !globalIdSet.has(id))];
+    return merged.slice(0, MAX_WHEEL_ACTIONS);
+  }, [globalIds, pageIds, globalIdSet]);
 
-  const assignGlobal = (slot, actionId) => setGlobalSlots(withAssignment(globalSlots, slot, actionId));
-  const removeGlobal = (slot) => setGlobalSlots(withAssignment(globalSlots, slot, null));
-  const reorderGlobal = (fromSlot, toSlot) =>
-    setGlobalSlots(swapSlotEntries(globalSlots, String(fromSlot), String(toSlot)));
+  const addGlobal = (id) => setGlobalActionIds([...globalIds, id]);
+  const removeGlobal = (id) => setGlobalActionIds(globalIds.filter((existing) => existing !== id));
+  const reorderGlobal = (fromId, toId) => setGlobalActionIds(moveId(globalIds, fromId, toId));
 
-  const assignPage = (slot, actionId) =>
-    setPageSlots(selectedPageKey, withAssignment(pageSlots, slot, actionId));
-  const removePage = (slot) => setPageSlots(selectedPageKey, withAssignment(pageSlots, slot, null));
-  const reorderPage = (fromSlot, toSlot) => {
-    if (reservedByGlobal.has(fromSlot) || reservedByGlobal.has(toSlot)) return;
-    setPageSlots(selectedPageKey, swapSlotEntries(pageSlots, String(fromSlot), String(toSlot)));
+  const addPage = (id) => setPageActionIds(selectedPageKey, [...pageIds, id]);
+  const removePage = (id) => setPageActionIds(selectedPageKey, pageIds.filter((existing) => existing !== id));
+  const reorderPage = (fromId, toId) => {
+    if (globalIdSet.has(fromId) || globalIdSet.has(toId)) return;
+    setPageActionIds(selectedPageKey, moveId(pageIds, fromId, toId));
   };
+
+  const availableGlobalEntries = globalCatalog.filter((entry) => !globalIdSet.has(entry.id));
+  const availablePageEntries =
+    pageDisplayIds.length >= MAX_WHEEL_ACTIONS
+      ? []
+      : pageCatalog.filter((entry) => !globalIdSet.has(entry.id) && !pageIds.includes(entry.id));
 
   return (
     <div className="space-y-8">
       {/* Wheel preferences */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-xl">
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Segments</p>
-          <div className="flex gap-2">
-            {SEGMENT_COUNTS.map((count) => (
-              <Button
-                key={count}
-                type="button"
-                size="sm"
-                variant={segmentCount === count ? "default" : "outline"}
-                onClick={() => updatePreferences({ segmentCount: count })}
-              >
-                {count}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Activation</p>
-          <div className="flex gap-2">
-            {ACTIVATIONS.map(({ value, label }) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant={preferences.activation === value ? "default" : "outline"}
-                onClick={() => updatePreferences({ activation: value })}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        </div>
-
         <div className="space-y-2">
           <p className="text-sm font-medium">Keyboard shortcut</p>
           <ShortcutRecorder
@@ -468,23 +407,26 @@ export default function ActionWheelSettings() {
           <div>
             <p className="text-sm font-medium">Global actions</p>
             <p className="text-xs text-muted-foreground">
-              Kept in the same segments on every page.
+              Kept in the same position on every page.
             </p>
           </div>
-          <Button type="button" size="sm" variant="ghost" onClick={resetGlobalSlots}>
+          <Button type="button" size="sm" variant="ghost" onClick={resetGlobalActionIds}>
             Reset global
           </Button>
         </div>
         <WheelPreview
-          segmentCount={segmentCount}
-          displaySlots={globalSlots}
-          catalogEntries={globalCatalog}
+          ids={globalIds}
           showLabels={preferences.showLabels}
           showNumbers={preferences.showNumbers}
-          onAssign={assignGlobal}
           onRemove={removeGlobal}
           onReorder={reorderGlobal}
         />
+        <div className="flex items-center justify-center gap-3">
+          <AddActionButton label="Add action" availableEntries={availableGlobalEntries} onAdd={addGlobal} />
+          <span className="text-xs text-muted-foreground">
+            {globalIds.length}/{MAX_WHEEL_ACTIONS} actions
+          </span>
+        </div>
       </div>
 
       {/* Page-specific assignments */}
@@ -505,25 +447,27 @@ export default function ActionWheelSettings() {
               </SelectContent>
             </Select>
           </div>
-          <Button type="button" size="sm" variant="ghost" onClick={() => resetPageSlots(selectedPageKey)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => resetPageActionIds(selectedPageKey)}>
             Reset this page
           </Button>
         </div>
         <p className="text-xs text-muted-foreground max-w-xl">
-          Segments marked with a lock are reserved by a global action and can&apos;t be reassigned here.
+          Cards marked with a lock are reserved by a global action and can&apos;t be reassigned here.
         </p>
         <WheelPreview
-          segmentCount={segmentCount}
-          displaySlots={mergedPageDisplaySlots}
-          editableSlots={pageSlots}
-          reservedSlots={reservedByGlobal}
-          catalogEntries={pageCatalog}
+          ids={pageDisplayIds}
+          reservedIds={globalIdSet}
           showLabels={preferences.showLabels}
           showNumbers={preferences.showNumbers}
-          onAssign={assignPage}
           onRemove={removePage}
           onReorder={reorderPage}
         />
+        <div className="flex items-center justify-center gap-3">
+          <AddActionButton label="Add action" availableEntries={availablePageEntries} onAdd={addPage} />
+          <span className="text-xs text-muted-foreground">
+            {pageDisplayIds.length}/{MAX_WHEEL_ACTIONS} actions
+          </span>
+        </div>
       </div>
 
       <div>

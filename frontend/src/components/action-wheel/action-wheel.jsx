@@ -2,65 +2,55 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { XIcon, PlusIcon } from "lucide-react";
 import { useActiveWheelActions } from "@/components/providers/action-wheel-provider";
 import { useActionWheelPreferences } from "@/components/providers/action-wheel-preferences-provider";
 import { isTypingTarget, digitKeyToSlot } from "@/components/action-wheel/wheel-keyboard-utils";
+import { MAX_WHEEL_ACTIONS } from "@/components/action-wheel/actions-catalog";
 
-// More segments need more room per segment to avoid shrinking - and to
-// actually grow the circles rather than just hold them steady, the wheel
-// itself has to grow faster than the per-segment angle shrinks. Keyed by
-// segmentCount (the only values the segment-count setting allows).
-const DIAMETER_BY_SEGMENT_COUNT = { 4: 220, 6: 360, 8: 520 };
 const SMALL_VIEWPORT_WIDTH = 480;
 const SMALL_VIEWPORT_SCALE = 0.72;
-const RING_RADIUS_FRACTION = 0.72;
-const MIN_BUTTON_SIZE = 28;
-const MAX_BUTTON_SIZE = 72;
-const VIEWPORT_MARGIN = 8;
-const TRIGGER_GAP = 12;
-const HUB_PAD = 4;
+const CARD_WIDTH = 128;
+const CARD_HEIGHT = 64;
+const HUB_SIZE = 132;
+const MIN_RING_RADIUS = 210;
+// Extra breathing room beyond the minimum distance needed so adjacent
+// cards' bounding circles don't touch.
+const RING_PADDING = 1.1;
+const CARD_BOUNDING_RADIUS = Math.hypot(CARD_WIDTH / 2, CARD_HEIGHT / 2);
+
+// Distance from the center hub to each action card, in pixels. Derived from
+// how many actions are shown so the ring is always just wide enough for
+// that many cards not to overlap - the wheel auto-sizes from 1 up to
+// MAX_WHEEL_ACTIONS.
+function ringRadiusForCount(count) {
+  if (count <= 1) return MIN_RING_RADIUS;
+  const required = (CARD_BOUNDING_RADIUS * RING_PADDING) / Math.sin(Math.PI / count);
+  return Math.max(MIN_RING_RADIUS, required);
+}
 
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-// Builds the 1-based slot -> resolved action map for the current segment
-// count, with global slot assignments taking priority over page ones.
-function buildSlots({ segmentCount, contextualActions, globalActions, pageKey, getEffectiveGlobalSlots, getEffectivePageSlots }) {
+// Builds the ordered, resolved action list for the wheel: global actions
+// first (same position on every page), then this page's own actions (minus
+// any already shown globally), capped at MAX_WHEEL_ACTIONS. The wheel
+// auto-sizes to however many actions this resolves to - there are no empty
+// placeholder slots.
+function buildActions({ contextualActions, globalActions, pageKey, getEffectiveGlobalActionIds, getEffectivePageActionIds }) {
   const allActions = new Map([...contextualActions, ...globalActions].map((a) => [a.id, a]));
-  const globalSlots = getEffectiveGlobalSlots();
-  const pageSlots = pageKey ? getEffectivePageSlots(pageKey) : {};
+  const globalIds = getEffectiveGlobalActionIds();
+  const pageIds = pageKey ? getEffectivePageActionIds(pageKey) : [];
+  const orderedIds = [...globalIds, ...pageIds.filter((id) => !globalIds.includes(id))];
 
-  const slots = [];
-  for (let n = 1; n <= segmentCount; n += 1) {
-    const id = globalSlots[String(n)] ?? pageSlots[String(n)];
-    const action = id ? allActions.get(id) : null;
-    const resolved = action && action.visible !== false ? action : null;
-    slots.push({ slot: n, action: resolved });
+  const resolved = [];
+  for (const id of orderedIds) {
+    const action = allActions.get(id);
+    if (action && action.visible !== false) resolved.push(action);
+    if (resolved.length >= MAX_WHEEL_ACTIONS) break;
   }
-  return slots;
-}
-
-// The wheel is a half-circle (a "D" shape) that opens to the right of the
-// trigger: its flat edge - where the wedges converge - faces the trigger, at
-// local coordinates (hubX, radius) inside a (boxWidth x boxHeight) box.
-// Position the box so that point lands at the trigger's right edge,
-// vertically centered on it, then clamp the box (not just that point) into
-// the viewport.
-function computePosition(anchorRef, { hubX, radius, boxWidth, boxHeight }) {
-  const rect = anchorRef.current?.getBoundingClientRect();
-  if (!rect) return { top: VIEWPORT_MARGIN, left: VIEWPORT_MARGIN };
-
-  let left = rect.right + TRIGGER_GAP - hubX;
-  let top = rect.top + rect.height / 2 - radius;
-
-  const maxLeft = window.innerWidth - boxWidth - VIEWPORT_MARGIN;
-  const maxTop = window.innerHeight - boxHeight - VIEWPORT_MARGIN;
-
-  left = Math.min(Math.max(left, VIEWPORT_MARGIN), Math.max(maxLeft, VIEWPORT_MARGIN));
-  top = Math.min(Math.max(top, VIEWPORT_MARGIN), Math.max(maxTop, VIEWPORT_MARGIN));
-
-  return { top, left };
+  return resolved.map((action, index) => ({ slot: index + 1, action }));
 }
 
 export function ActionWheel({
@@ -69,56 +59,38 @@ export function ActionWheel({
   anchorRef,
   onClose,
   onActionExecuted,
-  onPointerEnter,
-  onPointerLeave,
 }) {
   const { pageKey, contextualActions, globalActions } = useActiveWheelActions();
-  const { preferences, getEffectiveGlobalSlots, getEffectivePageSlots } = useActionWheelPreferences();
-  const { segmentCount, showLabels, showNumbers, animationsEnabled } = preferences;
+  const { preferences, getEffectiveGlobalActionIds, getEffectivePageActionIds } = useActionWheelPreferences();
+  const { showLabels, showNumbers, animationsEnabled } = preferences;
 
   const rootRef = React.useRef(null);
   const buttonRefs = React.useRef(new Map());
-  const [position, setPosition] = React.useState(null);
-  const [diameter, setDiameter] = React.useState(DIAMETER_BY_SEGMENT_COUNT[segmentCount] ?? 260);
   const [highlightedId, setHighlightedId] = React.useState(null);
   const [focusedSlot, setFocusedSlot] = React.useState(null);
   const [mounted, setMounted] = React.useState(false);
+  const [scale, setScale] = React.useState(1);
 
   React.useEffect(() => setMounted(true), []);
 
   const slots = React.useMemo(
-    () => buildSlots({ segmentCount, contextualActions, globalActions, pageKey, getEffectiveGlobalSlots, getEffectivePageSlots }),
-    [segmentCount, contextualActions, globalActions, pageKey, getEffectiveGlobalSlots, getEffectivePageSlots]
+    () => buildActions({ contextualActions, globalActions, pageKey, getEffectiveGlobalActionIds, getEffectivePageActionIds }),
+    [contextualActions, globalActions, pageKey, getEffectiveGlobalActionIds, getEffectivePageActionIds]
   );
+  const segmentCount = slots.length;
 
-  // Recompute diameter + anchored position on open and on resize.
+  // Shrink the whole layout on small viewports rather than anchoring/clamping
+  // to a trigger - the wheel is now a centered modal.
   React.useEffect(() => {
     if (!open) return;
-
-    const recompute = () => {
-      const baseDiameter = DIAMETER_BY_SEGMENT_COUNT[segmentCount] ?? 260;
-      const nextDiameter =
-        window.innerWidth <= SMALL_VIEWPORT_WIDTH ? baseDiameter * SMALL_VIEWPORT_SCALE : baseDiameter;
-      setDiameter(nextDiameter);
-      const nextRadius = nextDiameter / 2;
-      const nextHubX = HUB_PAD;
-      setPosition(
-        computePosition(anchorRef, {
-          hubX: nextHubX,
-          radius: nextRadius,
-          boxWidth: nextHubX + nextRadius + HUB_PAD,
-          boxHeight: nextDiameter,
-        })
-      );
-    };
-
+    const recompute = () => setScale(window.innerWidth <= SMALL_VIEWPORT_WIDTH ? SMALL_VIEWPORT_SCALE : 1);
     recompute();
     window.addEventListener("resize", recompute);
     return () => window.removeEventListener("resize", recompute);
-  }, [open, anchorRef, segmentCount]);
+  }, [open]);
 
   // Reset transient highlight/focus state whenever the wheel closes, and
-  // seed keyboard focus onto the first available wedge when opened via keyboard.
+  // seed keyboard focus onto the first available card when opened via keyboard.
   React.useEffect(() => {
     if (!open) {
       setHighlightedId(null);
@@ -193,9 +165,8 @@ export function ActionWheel({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [open, slots, segmentCount, closeAndRestoreFocus, runAction]);
 
-  // An explicit click outside the wheel always dismisses it, regardless of
-  // how it was opened - keyboard-opened wheels only skip the hover/pointer
-  // *leave* auto-close (handled by the parent), not an explicit outside click.
+  // Clicking the backdrop (anything outside the card) dismisses the wheel,
+  // regardless of how it was opened.
   React.useEffect(() => {
     if (!open) return;
 
@@ -209,145 +180,156 @@ export function ActionWheel({
     return () => document.removeEventListener("pointerdown", handlePointerDown);
   }, [open, openedVia, closeAndRestoreFocus]);
 
-  if (!mounted || !open || !position) return null;
+  if (!mounted || !open) return null;
 
   const reduceMotion = prefersReducedMotion() || !animationsEnabled;
-  const radius = diameter / 2;
-  // Half-circle ("D" shape): buttons sit on a ring near the rim, swept
-  // across 180 degrees from straight up (-90) through directly right (0,
-  // facing away from the sidebar) to straight down (+90). `hubX` is just a
-  // small offset so the box's pivot point (not a drawn element - there's no
-  // wedge or hub anymore) sits at the box's left edge.
-  const wedgeAngle = 180 / segmentCount;
-  const hubX = HUB_PAD;
-  const boxWidth = hubX + radius + HUB_PAD;
-  const boxHeight = diameter;
+  const ringR = ringRadiusForCount(segmentCount) * scale;
+  const cardWidth = CARD_WIDTH * scale;
+  const cardHeight = CARD_HEIGHT * scale;
+  const hubSize = HUB_SIZE * scale;
 
-  // Ring radius (distance from the pivot to each button's center): placed
-  // so the buttons form a ring near the edge of the circle rather than
-  // spanning from the center outward.
-  const ringR = radius * RING_RADIUS_FRACTION;
-
+  // Cards sit evenly around a full circle, starting straight up and going
+  // clockwise, so slot 1 lands at the top the way the design shows it.
   const slotPosition = (index) => {
-    const midAngle = ((index + 0.5) * wedgeAngle - 90) * (Math.PI / 180);
-    return {
-      x: hubX + ringR * Math.cos(midAngle),
-      y: radius + ringR * Math.sin(midAngle),
-    };
+    const angle = (-90 + index * (360 / segmentCount)) * (Math.PI / 180);
+    return { x: ringR * Math.cos(angle), y: ringR * Math.sin(angle) };
   };
 
-  // Each button's size comes from the chord width available at the ring
-  // radius for its own wedge slice (so neighbors never overlap), capped to
-  // a sane range. Because the wheel's diameter grows per segment count
-  // faster than the per-segment angle shrinks (see DIAMETER_BY_SEGMENT_COUNT),
-  // this chord width - and so the circle size - actually grows as more
-  // actions are added, rather than shrinking to fit them. Buttons are
-  // always a perfect circle (equal width/height) - never an oval.
-  const chordWidth = 2 * ringR * Math.sin(wedgeAngle * (Math.PI / 180) / 2) * 0.85;
-  const size = Math.min(MAX_BUTTON_SIZE, Math.max(MIN_BUTTON_SIZE, chordWidth));
+  // With no actions configured, size the box to just the hub.
+  const maxX = segmentCount === 0 ? hubSize / 2 : Math.max(...slots.map((_, i) => Math.abs(slotPosition(i).x))) + cardWidth / 2;
+  const maxY = segmentCount === 0 ? hubSize / 2 : Math.max(...slots.map((_, i) => Math.abs(slotPosition(i).y))) + cardHeight / 2;
+  const boxWidth = maxX * 2;
+  const boxHeight = maxY * 2;
+  const centerX = boxWidth / 2;
+  const centerY = boxHeight / 2;
 
-  const highlightedIndex = highlightedId ? slots.findIndex((s) => s.action?.id === highlightedId) : -1;
-  const highlightedLabel = highlightedIndex >= 0 ? slots[highlightedIndex].action.label : null;
-  const highlightedPos = highlightedIndex >= 0 ? slotPosition(highlightedIndex) : null;
-
-  const wheel = (
+  const modal = (
     <div
-      ref={rootRef}
-      role="menu"
-      aria-label="Quick actions"
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
-      style={{
-        position: "fixed",
-        top: position.top,
-        left: position.left,
-        width: boxWidth,
-        height: boxHeight,
-        zIndex: 60,
-      }}
-      className={
-        reduceMotion
-          ? "opacity-100"
-          : "animate-in fade-in zoom-in-95 duration-150"
-      }
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
     >
-      {slots.map(({ slot, action }, index) => {
-        const isEmpty = !action;
-        const isDisabled = action?.disabled;
-        const isHighlighted = action && action.id === highlightedId;
-        const isFocused = focusedSlot === slot;
-        const Icon = action?.icon;
-        const { x, y } = slotPosition(index);
-
-        return (
-          <button
-            key={slot}
-            ref={(el) => {
-              if (el) buttonRefs.current.set(slot, el);
-              else buttonRefs.current.delete(slot);
-            }}
-            type="button"
-            role="menuitemradio"
-            aria-checked={isHighlighted}
-            aria-label={isEmpty ? "Empty slot" : isDisabled ? `${action.label} (unavailable)` : action.label}
-            disabled={isEmpty || isDisabled}
-            tabIndex={focusedSlot === slot || (focusedSlot === null && index === 0) ? 0 : -1}
-            onMouseEnter={() => action && !isDisabled && setHighlightedId(action.id)}
-            onMouseLeave={() => setHighlightedId((current) => (action && current === action.id ? null : current))}
-            onFocus={() => {
-              setFocusedSlot(slot);
-              if (action && !isDisabled) setHighlightedId(action.id);
-            }}
-            onBlur={() => setHighlightedId((current) => (action && current === action.id ? null : current))}
-            onClick={() => runAction(action)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                runAction(action);
-              }
-            }}
-            style={{
-              position: "absolute",
-              left: x - size / 2,
-              top: y - size / 2,
-              width: size,
-              height: size,
-            }}
-            className={`relative flex items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default ${
-              isHighlighted
-                ? "border-accent bg-accent text-accent-foreground"
-                : isEmpty
-                  ? "border-dashed border-border/60 bg-popover/40"
-                  : "border-border bg-popover text-popover-foreground"
-            } ${isDisabled ? "opacity-40" : ""} ${isFocused ? "ring-2 ring-ring" : ""}`}
-          >
-            {Icon && <Icon className="h-5 w-5 pointer-events-none" />}
-            {showNumbers && (
-              <span className="pointer-events-none absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-background text-[9px] text-muted-foreground ring-1 ring-border">
-                {slot}
-              </span>
-            )}
-          </button>
-        );
-      })}
-
-      {/* Label for the currently hovered/focused action only - shown next
-          to that button, not inline in it (which would stretch it into an
-          oval), and only while something is actually highlighted. */}
-      {showLabels && highlightedPos && highlightedLabel && (
-        <span
-          className="pointer-events-none absolute whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-sm"
-          style={{
-            left: highlightedPos.x,
-            top: highlightedPos.y - size / 2 - 8,
-            transform: "translate(-50%, -100%)",
-          }}
+      <div
+        ref={rootRef}
+        role="menu"
+        aria-label="Quick actions"
+        className={`relative flex max-h-[90vh] max-w-[95vw] flex-col items-center overflow-auto rounded-[2.5rem] border border-border/40 bg-popover px-8 py-7 text-popover-foreground shadow-2xl ${
+          reduceMotion ? "opacity-100" : "animate-in fade-in zoom-in-95 duration-150"
+        }`}
+      >
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={closeAndRestoreFocus}
+          className="absolute right-5 top-5 flex h-8 w-8 items-center justify-center rounded-full border border-border/40 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {highlightedLabel}
-        </span>
-      )}
+          <XIcon className="h-4 w-4" />
+        </button>
+
+        <div className="w-full pr-10">
+          <h2 className="text-2xl font-bold tracking-tight">Action Wheel</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Jump straight to what you need.</p>
+        </div>
+
+        <div className="relative mt-6" style={{ width: boxWidth, height: boxHeight }}>
+          <svg className="pointer-events-none absolute inset-0" width={boxWidth} height={boxHeight} aria-hidden="true">
+            {segmentCount > 0 && (
+              <circle
+                cx={centerX}
+                cy={centerY}
+                r={ringR}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1}
+                strokeDasharray="3 4"
+                className="text-border"
+              />
+            )}
+          </svg>
+
+          <div
+            aria-hidden="true"
+            className="absolute flex flex-col items-center justify-center rounded-full bg-sidebar-primary text-center text-sidebar-primary-foreground"
+            style={{
+              left: centerX - hubSize / 2,
+              top: centerY - hubSize / 2,
+              width: hubSize,
+              height: hubSize,
+            }}
+          >
+            <PlusIcon className="h-5 w-5" />
+            <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide">Quick Actions</span>
+          </div>
+
+          {slots.map(({ slot, action }, index) => {
+            const isDisabled = action.disabled;
+            const isHighlighted = action.id === highlightedId;
+            const isFocused = focusedSlot === slot;
+            const Icon = action.icon;
+            const { x, y } = slotPosition(index);
+
+            return (
+              <button
+                key={slot}
+                ref={(el) => {
+                  if (el) buttonRefs.current.set(slot, el);
+                  else buttonRefs.current.delete(slot);
+                }}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isHighlighted}
+                aria-label={isDisabled ? `${action.label} (unavailable)` : action.label}
+                disabled={isDisabled}
+                tabIndex={focusedSlot === slot || (focusedSlot === null && index === 0) ? 0 : -1}
+                onMouseEnter={() => !isDisabled && setHighlightedId(action.id)}
+                onMouseLeave={() => setHighlightedId((current) => (current === action.id ? null : current))}
+                onFocus={() => {
+                  setFocusedSlot(slot);
+                  if (!isDisabled) setHighlightedId(action.id);
+                }}
+                onBlur={() => setHighlightedId((current) => (current === action.id ? null : current))}
+                onClick={() => runAction(action)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    runAction(action);
+                  }
+                }}
+                style={{
+                  position: "absolute",
+                  left: centerX + x - cardWidth / 2,
+                  top: centerY + y - cardHeight / 2,
+                  width: cardWidth,
+                  height: cardHeight,
+                }}
+                className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default ${
+                  isHighlighted ? "border-accent bg-accent text-accent-foreground" : "border-border bg-background text-foreground"
+                } ${isDisabled ? "opacity-40" : ""} ${isFocused ? "ring-2 ring-ring" : ""}`}
+              >
+                {Icon && <Icon className="h-5 w-5 pointer-events-none" />}
+                {showLabels && (
+                  <span className="pointer-events-none px-2 text-center text-sm font-semibold leading-tight">
+                    {action.label}
+                  </span>
+                )}
+                {showNumbers && (
+                  <span className="pointer-events-none absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full bg-background text-[10px] text-muted-foreground ring-1 ring-border">
+                    {slot}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {segmentCount === 0 && (
+            <p className="absolute left-1/2 top-full mt-3 w-max -translate-x-1/2 text-xs text-muted-foreground">
+              No actions configured for this page yet.
+            </p>
+          )}
+        </div>
+
+        <div className="mt-6 rounded-full border border-border/40 px-3 py-1 text-xs text-muted-foreground">Esc to close</div>
+      </div>
     </div>
   );
 
-  return createPortal(wheel, document.body);
+  return createPortal(modal, document.body);
 }

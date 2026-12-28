@@ -8,7 +8,6 @@ import { fetchCourseAssignments, deleteAssignment, updateAssignmentCompletion } 
 import { UploadCourseMaterialDialog } from "@/components/courses/upload-course-material-dialog";
 import { GradingTab } from "@/components/courses/grading-tab";
 import { fetchCourseGrade } from "@/lib/grading-api";
-import { GradeGauge } from "@/components/courses/grade-gauge";
 import { CreateAssignmentDialog } from "@/components/assignments/create-assignment-dialog";
 import {
   AlertDialog,
@@ -20,28 +19,45 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { PageBreadcrumb } from "@/components/navigation/page-breadcrumb";
-import {formatWallClockDate} from "@/lib/date-helpers";
+import { usePageBreadcrumb } from "@/components/providers/breadcrumb-provider";
+import { formatWallClockDateShort } from "@/lib/date-helpers";
+import { getDueMeta } from "@/components/dashboard/dashboard-shared";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MoreVertical, MoreHorizontal, ExternalLinkIcon } from "lucide-react";
-import {EditAssignmentDialog} from "@/components/assignments/edit-assignment-dialog";
+import {
+  MoreVerticalIcon,
+  BookOpenIcon,
+  CalendarIcon,
+  MapPinIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  UploadIcon,
+  FileTextIcon,
+} from "lucide-react";
+import { EditAssignmentDialog } from "@/components/assignments/edit-assignment-dialog";
 import { EditCourseDialog } from "@/components/courses/edit-course-dialog";
-import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { DEFAULT_COURSE_COLOR, coursePageTintStyle } from "@/lib/colors";
-import { CourseProgress } from "@/components/courses/course-progress";
-import { formatCourseSchedule } from "@/lib/course-schedule";
-import { ClockIcon } from "lucide-react";
-import { useColorIntensity } from "@/components/providers/color-intensity-provider";
+import { DEFAULT_COURSE_COLOR, hexToRgba } from "@/lib/colors";
 import { useWheelActions } from "@/components/providers/action-wheel-provider";
 
+const MATERIAL_STATUS_META = {
+  pending: { label: "Pending", className: "bg-muted text-muted-foreground" },
+  processing: { label: "Processing", className: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
+  completed: { label: "Ready", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
+  failed: { label: "Failed", className: "bg-destructive/10 text-destructive" },
+};
+
+const TABS = [
+  { key: "documents", label: "Materials" },
+  { key: "assignments", label: "Assignments" },
+  { key: "grading", label: "Grading" },
+];
+
 export default function CourseDetailsPage() {
-  const { intensityFactor } = useColorIntensity();
   const [course, setCourse] = useState(null);
   const [materials, setMaterials] = useState([]);
   const [assignments, setAssignments] = useState([]);
@@ -65,13 +81,18 @@ export default function CourseDetailsPage() {
   const router = useRouter();
   const courseId = params.courseId;
 
-  // Handle navigation to assignment detail page
+  usePageBreadcrumb(
+    course
+      ? [
+          { label: "Courses", href: "/courses" },
+          { label: course.code },
+          { label: TABS.find((t) => t.key === activeView)?.label },
+        ]
+      : null
+  );
+
   const handleAssignmentClick = (assignmentId, event) => {
-    // Prevent navigation if the click was on the dropdown menu or its items
-    if (event?.target.closest('[data-dropdown-menu]')) {
-      return;
-    }
-    
+    if (event?.target.closest("[data-dropdown-menu]")) return;
     router.push(`/assignments/${assignmentId}?from=dashboard`);
   };
 
@@ -85,19 +106,15 @@ export default function CourseDetailsPage() {
 
     const loadCourseAndMaterials = async () => {
       try {
-        // Load course data
         const courseData = await fetchCourse(courseId, storedToken);
         setCourse(courseData);
-        
-        // Load materials data
+
         const materialsData = await fetchCourseMaterials(courseId, storedToken);
         setMaterials(materialsData);
-        
-        // Load assignments data
+
         const assignmentsData = await fetchCourseAssignments(courseId, storedToken);
         setAssignments(assignmentsData);
 
-        // Load grade data (non-fatal if it fails)
         try {
           const gradeData = await fetchCourseGrade(courseId, storedToken);
           setGrade(gradeData);
@@ -105,7 +122,6 @@ export default function CourseDetailsPage() {
           console.error("Failed to load course grade:", gradeErr);
         }
 
-        // Set token after successful authentication
         setToken(storedToken);
       } catch (err) {
         if (err.message.includes("401") || err.message.includes("403")) {
@@ -129,18 +145,11 @@ export default function CourseDetailsPage() {
   };
 
   const handleAssignmentCreated = (createdAssignment) => {
-    setAssignments((currentAssignments) => [
-      ...currentAssignments,
-      createdAssignment,
-    ]);
+    setAssignments((current) => [...current, createdAssignment]);
   };
 
   const handleEditAssignment = (assignment, event) => {
-    // Prevent the card click from navigating
-    if (event) {
-      event.stopPropagation();
-    }
-    
+    if (event) event.stopPropagation();
     setEditingAssignment(assignment);
     setEditOpen(true);
   };
@@ -150,49 +159,28 @@ export default function CourseDetailsPage() {
   };
 
   const handleAssignmentUpdated = (updatedAssignment) => {
-    setAssignments(current =>
-      current.map(item =>
-        item.id === updatedAssignment.id
-          ? { ...item, ...updatedAssignment }
-          : item
-      )
+    setAssignments((current) =>
+      current.map((item) => (item.id === updatedAssignment.id ? { ...item, ...updatedAssignment } : item))
     );
   };
 
   const handleDeleteAssignment = async () => {
-    // Prevent default closing behavior of AlertDialogAction
- 
-
     if (!assignmentToDelete) return;
-
-    // Capture the assignment to avoid reference issues during async operation
     const assignment = assignmentToDelete;
-    
     setDeletingAssignmentId(assignment.id);
-        
+
     try {
       await deleteAssignment(assignment.id, token);
-      
-      // Remove the assignment from local state
-      setAssignments((currentAssignments) =>
-        currentAssignments.filter(
-          (item) => item.id !== assignment.id
-        )
-      );
-      
-      // Close dialog after successful deletion
+      setAssignments((current) => current.filter((item) => item.id !== assignment.id));
       setDeleteDialogOpen(false);
       setAssignmentToDelete(null);
       setDeleteError("");
     } catch (err) {
       if (err.message.includes("401") || err.message.includes("403")) {
-        // Authentication error
         localStorage.removeItem("access_token");
         router.push("/login");
         return;
       }
-      
-      // For other errors, we keep the assignment in state and show an error
       setDeleteError(err.message || "Failed to delete assignment");
     } finally {
       setDeletingAssignmentId(null);
@@ -200,41 +188,27 @@ export default function CourseDetailsPage() {
   };
 
   const handleCancelDelete = (open) => {
-    // Only close if not currently deleting
     if (!deletingAssignmentId) {
-      return;
-    }
-
-    if (!open) {
-      setDeleteDialogOpen(false);
-      setAssignmentToDelete(null);
-      setDeleteError("");
+      setDeleteDialogOpen(open);
+      if (!open) {
+        setAssignmentToDelete(null);
+        setDeleteError("");
+      }
     }
   };
 
   const handleMaterialUploaded = async (uploadedMaterial) => {
-    // Add the uploaded material to state immediately
-    setMaterials((currentMaterials) => [
-      ...currentMaterials,
-      uploadedMaterial,
-    ]);
-
-    // Update the material to show "processing" status
-    setMaterials(prevMaterials =>
-      prevMaterials.map(material =>
-        material.id === uploadedMaterial.id
-          ? { ...material, processing_status: 'processing' }
-          : material
+    setMaterials((current) => [...current, uploadedMaterial]);
+    setMaterials((current) =>
+      current.map((material) =>
+        material.id === uploadedMaterial.id ? { ...material, processing_status: "processing" } : material
       )
     );
 
     try {
-      // Process the material
       const processedMaterial = await processCourseMaterial(courseId, uploadedMaterial.id, token);
-      
-      // Update the material with processed data (preserving existing fields)
-      setMaterials(prevMaterials =>
-        prevMaterials.map(material =>
+      setMaterials((current) =>
+        current.map((material) =>
           material.id === uploadedMaterial.id
             ? {
                 ...material,
@@ -247,56 +221,34 @@ export default function CourseDetailsPage() {
       );
     } catch (err) {
       if (err.message.includes("401") || err.message.includes("403")) {
-        // Authentication error
         localStorage.removeItem("access_token");
         router.push("/login");
         return;
       }
-
-      // Update the material to show failure status
-      setMaterials(prevMaterials =>
-        prevMaterials.map(material =>
+      setMaterials((current) =>
+        current.map((material) =>
           material.id === uploadedMaterial.id
-            ? { 
-                ...material, 
-                processing_status: 'failed',
-                processing_error: err.message || 'Failed to process document'
-              }
+            ? { ...material, processing_status: "failed", processing_error: err.message || "Failed to process document" }
             : material
         )
       );
     }
   };
 
-  const handleAssignmentCompletion = async (
-    assignmentId,
-    isCompleted
-  ) => {
-    // Set the assignment being toggled for UI feedback
+  const handleAssignmentCompletion = async (assignmentId, isCompleted) => {
     setTogglingCompletionId(assignmentId);
-    
+
     try {
-      const updatedAssignment = await updateAssignmentCompletion(
-        assignmentId,
-        isCompleted,
-        token
-      );
-      
-      // Update local state with the new completion status
-      setAssignments(prevAssignments =>
-        prevAssignments.map(assignment =>
-          assignment.id === assignmentId ? updatedAssignment : assignment
-        )
+      const updatedAssignment = await updateAssignmentCompletion(assignmentId, isCompleted, token);
+      setAssignments((current) =>
+        current.map((assignment) => (assignment.id === assignmentId ? updatedAssignment : assignment))
       );
     } catch (err) {
       if (err.message.includes("401") || err.message.includes("403")) {
-        // Authentication error
         localStorage.removeItem("access_token");
         router.push("/login");
         return;
       }
-      
-      // Handle error case - could show a toast or similar UI feedback
       console.error("Failed to update assignment completion:", err);
     } finally {
       setTogglingCompletionId(null);
@@ -316,7 +268,7 @@ export default function CourseDetailsPage() {
   if (isLoading) {
     return (
       <div className="flex-1 p-6 pb-24 md:pb-6">
-        <h1 className="text-3xl font-bold tracking-tight">Loading Course...</h1>
+        <h1 className="text-3xl font-bold tracking-tight text-foreground">Loading course...</h1>
       </div>
     );
   }
@@ -324,149 +276,23 @@ export default function CourseDetailsPage() {
   if (error || !course) {
     return (
       <div className="flex-1 p-6 pb-24 md:pb-6">
-        <h1 className="text-3xl font-bold tracking-tight">Course Details</h1>
-        <p className="text-destructive mt-2">
-          {error || "Course not found"}
-        </p>
+        <h1 className="text-3xl font-bold tracking-tight text-foreground">Course Details</h1>
+        <p className="mt-2 text-destructive">{error || "Course not found"}</p>
       </div>
     );
   }
 
-  // Build breadcrumb items
-  // Build breadcrumb items
-  const breadcrumbItems = [
-    { label: "Courses", href: "/courses" },
-    { label: course.name }
-  ];
-
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case 'pending':
-        return <span className="bg-yellow-100 text-yellow-800 text-xs font-medium px-2.5 py-0.5 rounded dark:bg-yellow-900 dark:text-yellow-300">Pending</span>;
-      case 'processing':
-        return <span className="bg-blue-100 text-blue-800 text-xs font-medium px-2.5 py-0.5 rounded dark:bg-blue-900 dark:text-blue-300">Processing</span>;
-      case 'completed':
-        return <span className="bg-green-100 text-green-800 text-xs font-medium px-2.5 py-0.5 rounded dark:bg-green-900 dark:text-green-300">Completed</span>;
-      case 'failed':
-        return <span className="bg-red-100 text-red-800 text-xs font-medium px-2.5 py-0.5 rounded dark:bg-red-900 dark:text-red-300">Failed</span>;
-      default:
-        return <span className="bg-gray-100 text-gray-800 text-xs font-medium px-2.5 py-0.5 rounded dark:bg-gray-700 dark:text-gray-300">{status}</span>;
-    }
-  };
-
-  // Sort assignments by due_at (ascending), with null values at the end
-const sortedAssignments = [...assignments].sort((a, b) => {
-  if (!a.due_at && !b.due_at) return 0;
-  if (!a.due_at) return 1;
-  if (!b.due_at) return -1;
-  return a.due_at.localeCompare(b.due_at);
-});
-
   const courseColor = course.color || DEFAULT_COURSE_COLOR;
-
-  const renderAssignmentCard = (assignment, isCompleted) => (
-    <div
-      key={assignment.id}
-      className={`border rounded-lg p-4 cursor-pointer hover:bg-muted/50 transition-colors ${isCompleted ? 'opacity-70 bg-muted/50' : ''}`}
-      onClick={(e) => handleAssignmentClick(assignment.id, e)}
-    >
-      <div className="flex justify-between items-start">
-        <div>
-          <h4 className={`font-medium ${isCompleted ? 'line-through' : ''}`}>{assignment.title}</h4>
-          {assignment.assignment_type && (
-            <p className="text-sm text-muted-foreground mt-1">{assignment.assignment_type}</p>
-          )}
-        </div>
-        <div className="flex items-center space-x-2">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleAssignmentCompletion(assignment.id, !isCompleted);
-            }}
-            disabled={togglingCompletionId === assignment.id}
-            className={`text-sm font-medium ${isCompleted ? 'text-gray-500 hover:text-gray-700' : 'text-primary hover:text-primary/80'}`}
-          >
-            {togglingCompletionId === assignment.id
-              ? "Updating..."
-              : isCompleted ? "Mark Incomplete" : "Mark Complete"}
-          </button>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleAssignmentClick(assignment.id, e);
-                }}
-              >
-                View
-              </DropdownMenuItem>
-
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleEditAssignment(assignment, e);
-                }}
-              >
-                Edit
-              </DropdownMenuItem>
-
-              <DropdownMenuItem
-                onClick={(e) => {
-                  e.stopPropagation();
-                  confirmDeleteAssignment(assignment);
-                }}
-              >
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-
-      <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2 text-sm">
-        {assignment.due_at && (
-          <div>
-            <span className="text-muted-foreground">Due:</span> { formatWallClockDate(assignment.due_at) }
-          </div>
-        )}
-        {assignment.points != null && (
-          <div>
-            <span className="text-muted-foreground">Points:</span> {assignment.points}
-          </div>
-        )}
-        {assignment.weight_percent != null && (
-          <div>
-            <span className="text-muted-foreground">Weight:</span> {assignment.weight_percent}%
-          </div>
-        )}
-      </div>
-
-      {isCompleted && assignment.completed_at && (
-        <div className="mt-2 text-xs text-muted-foreground">
-          Completed: {new Date(assignment.completed_at).toLocaleString()}
-        </div>
-      )}
-    </div>
-  );
-
-  const todoAssignments = sortedAssignments.filter((a) => !a.is_completed);
-  const doneAssignments = sortedAssignments.filter((a) => a.is_completed);
+  const sortedAssignments = [...assignments].sort((a, b) => {
+    if (!a.due_at && !b.due_at) return 0;
+    if (!a.due_at) return 1;
+    if (!b.due_at) return -1;
+    return a.due_at.localeCompare(b.due_at);
+  });
+  const meeting = course.schedule?.meetings?.find((m) => !m.is_online);
 
   return (
-    <div className="flex-1 p-6 pb-24 md:pb-6" style={coursePageTintStyle(courseColor, intensityFactor)}>
-      <PageBreadcrumb items={breadcrumbItems} />
+    <div className="flex-1 px-9 py-[26px] pb-24 md:pb-[26px]">
       <EditAssignmentDialog
         assignment={editingAssignment}
         open={editOpen}
@@ -480,240 +306,259 @@ const sortedAssignments = [...assignments].sort((a, b) => {
         onOpenChange={setEditCourseOpen}
         onUpdated={handleCourseUpdated}
       />
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">Course Details</h1>
-      </div>
 
-      <div className="relative bg-card border rounded-lg p-6 mb-6 flex items-center justify-between gap-6">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="absolute top-3 right-3">
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setEditCourseOpen(true)}>
-              Edit
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <div className="flex-1 min-w-0">
-          <h2 className="text-2xl font-semibold mb-4 pr-8">
-            {course.name}
-          </h2>
-
-          <p className="text-muted-foreground mb-2">
-            Code: {course.code}
-          </p>
-
-          {course.semester && (
-            <p className="text-muted-foreground mb-2">
-              Semester: {course.semester.name}
-            </p>
-          )}
-
-          {formatCourseSchedule(course.schedule) ? (
-            <p className="text-muted-foreground mb-2 flex items-center gap-1.5">
-              <ClockIcon className="h-4 w-4 shrink-0" />
-              {formatCourseSchedule(course.schedule)}
-            </p>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setEditCourseOpen(true)}
-              className="text-sm text-muted-foreground hover:text-foreground underline underline-offset-2 mb-2"
+      <div className="flex flex-col gap-[23px]">
+        <div
+          className="flex w-full flex-col gap-3 rounded-[14px] border border-border bg-card p-[22px]"
+        >
+          <div className="flex w-full items-center justify-between">
+            <span
+              className="rounded-md px-2 py-1 text-[11px] font-semibold"
+              style={{ backgroundColor: hexToRgba(courseColor, 0.12), color: courseColor }}
             >
-              + Add meeting time
+              {course.code}
+            </span>
+            <div className="flex items-center gap-2">
+              {course.semester?.name && (
+                <span className="rounded-md bg-muted px-2 py-1 text-[11px] font-semibold text-muted-foreground uppercase">
+                  {course.semester.name}
+                </span>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button type="button" className="rounded-md p-1 text-muted-foreground hover:bg-muted" aria-label="Course options">
+                    <MoreVerticalIcon className="size-4" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setEditCourseOpen(true)}>Edit</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+          <h1 className="text-[30px] leading-[34px] font-bold tracking-tight" style={{ color: courseColor }}>
+            {course.name}
+          </h1>
+          <div className="flex flex-wrap items-center gap-5 text-sm">
+            {meeting ? (
+              <>
+                <span className="flex items-center gap-2 font-semibold text-foreground">
+                  <CalendarIcon className="size-[18px]" />
+                  {meeting.days.map((d) => d.slice(0, 3)).join(" \u00b7 ")} / {meeting.start_time}&ndash;{meeting.end_time}
+                </span>
+                {meeting.location && (
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <MapPinIcon className="size-[18px]" />
+                    {meeting.location}
+                  </span>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditCourseOpen(true)}
+                className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                + Add meeting time
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex w-fit items-center gap-1 rounded-[9px] bg-muted p-1">
+          {TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveView(tab.key)}
+              className={`rounded-md px-3 py-1.5 text-xs ${
+                activeView === tab.key
+                  ? "border border-border bg-background font-bold text-foreground"
+                  : "font-medium text-muted-foreground"
+              }`}
+            >
+              {tab.label}
             </button>
-          )}
-
-          {course.description && (
-            <p className="text-muted-foreground mt-4">
-              {course.description}
-            </p>
-          )}
-
-          <CourseProgress assignments={assignments} color={courseColor} />
+          ))}
         </div>
 
-        {grade?.overall_percent != null && (
-          <GradeGauge percent={grade.overall_percent} />
-        )}
-      </div>
-
-      <div className="bg-card border rounded-lg p-6 mb-6">
-        {/* Tab navigation */}
-        <div className="flex border-b border-border mb-4">
-          <button
-            type="button"
-            className={`py-2 px-4 font-medium text-sm ${activeView === 'assignments' ? 'border-b-2 border-primary text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-            onClick={() => setActiveView('assignments')}
-          >
-            Assignments
-          </button>
-          <button
-            type="button"
-            className={`py-2 px-4 font-medium text-sm ${activeView === 'documents' ? 'border-b-2 border-primary text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-            onClick={() => setActiveView('documents')}
-          >
-            Documents
-          </button>
-          <button
-            type="button"
-            className={`py-2 px-4 font-medium text-sm ${activeView === 'grading' ? 'border-b-2 border-primary text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-            onClick={() => setActiveView('grading')}
-          >
-            Grading
-          </button>
-        </div>
-
-        {activeView === 'assignments' ? (
-          <div>
-            <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-              <h3 className="text-xl font-semibold">
-                Assignments
-              </h3>
-
+        {activeView === "assignments" && (
+          <div className="flex flex-col gap-[18px]">
+            <div className="flex w-full items-center justify-between">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-[26px] font-bold tracking-tight text-foreground">Assignments</h2>
+                <p className="text-[15px] text-muted-foreground">
+                  Track deadlines and progress for {course.name}.
+                </p>
+              </div>
               <CreateAssignmentDialog
                 courseId={courseId}
                 token={token}
                 onAssignmentCreated={handleAssignmentCreated}
                 open={assignmentDialogOpen}
                 onOpenChange={setAssignmentDialogOpen}
+                trigger={
+                  <button
+                    type="button"
+                    onClick={() => setAssignmentDialogOpen(true)}
+                    className="flex shrink-0 items-center gap-2 rounded-lg bg-primary px-3 py-[9px] text-[13px] font-semibold text-primary-foreground"
+                  >
+                    <PlusIcon className="size-4" />
+                    Add assignment
+                  </button>
+                }
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <h4 className="text-sm font-semibold text-muted-foreground mb-3 uppercase tracking-wide">
-                  To Do ({todoAssignments.length})
-                </h4>
-                <div className="max-h-[32rem] overflow-y-auto space-y-4 pr-1">
-                  {todoAssignments.length === 0 ? (
-                    <p className="text-muted-foreground">No incomplete assignments found for this course.</p>
-                  ) : (
-                    todoAssignments.map((assignment) => renderAssignmentCard(assignment, false))
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <h4 className="text-sm font-semibold text-muted-foreground mb-3 uppercase tracking-wide">
-                  Done ({doneAssignments.length})
-                </h4>
-                <div className="max-h-[32rem] overflow-y-auto space-y-4 pr-1">
-                  {doneAssignments.length === 0 ? (
-                    <p className="text-muted-foreground">No completed assignments found for this course.</p>
-                  ) : (
-                    doneAssignments.map((assignment) => renderAssignmentCard(assignment, true))
-                  )}
-                </div>
-              </div>
+            <div className="rounded-[14px] border border-border bg-card">
+              {sortedAssignments.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">No assignments yet.</p>
+              ) : (
+                sortedAssignments.map((assignment) => {
+                  const meta = assignment.is_completed
+                    ? { label: "Done", className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" }
+                    : getDueMeta(assignment.due_at);
+                  return (
+                    <div
+                      key={assignment.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={(e) => handleAssignmentClick(assignment.id, e)}
+                      className="flex w-full items-center gap-3 border-b border-border px-4 py-3.5 text-left last:border-b-0 hover:bg-accent/50"
+                    >
+                      <p className={`min-w-0 flex-1 truncate text-sm font-semibold text-foreground ${assignment.is_completed ? "line-through opacity-70" : ""}`}>
+                        {assignment.title}
+                      </p>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        {assignment.due_at ? formatWallClockDateShort(assignment.due_at) : "No due date"}
+                      </span>
+                      <span className="w-20 shrink-0 text-right font-mono text-xs text-muted-foreground">
+                        {assignment.points != null ? `${assignment.score_earned ?? "\u2014"} / ${assignment.points}` : ""}
+                      </span>
+                      <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold ${meta.className}`}>
+                        {meta.label}
+                      </span>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            data-dropdown-menu
+                            onClick={(e) => e.stopPropagation()}
+                            className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted"
+                          >
+                            <MoreVerticalIcon className="size-4" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => handleAssignmentCompletion(assignment.id, !assignment.is_completed)}
+                            disabled={togglingCompletionId === assignment.id}
+                          >
+                            {assignment.is_completed ? "Mark incomplete" : "Mark complete"}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={(e) => handleEditAssignment(assignment, e)}>Edit</DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => confirmDeleteAssignment(assignment)}>Delete</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      <ChevronRightIcon className="size-[18px] shrink-0 text-muted-foreground" />
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
-        ) : activeView === 'documents' ? (
-          <div>
-            <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-              <h3 className="text-xl font-semibold">Documents</h3>
-              
+        )}
+
+        {activeView === "documents" && (
+          <div className="flex flex-col gap-[18px]">
+            <div className="flex w-full items-center justify-between">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-[26px] font-bold tracking-tight text-foreground">Course materials</h2>
+                <p className="text-[15px] text-muted-foreground">Files you can reference in the AI Assistant.</p>
+              </div>
               <UploadCourseMaterialDialog
                 courseId={courseId}
                 token={token}
                 onMaterialUploaded={handleMaterialUploaded}
                 open={materialDialogOpen}
                 onOpenChange={setMaterialDialogOpen}
+                trigger={
+                  <button
+                    type="button"
+                    onClick={() => setMaterialDialogOpen(true)}
+                    className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-background px-3 py-[9px] text-[13px] font-semibold text-foreground"
+                  >
+                    <UploadIcon className="size-4" />
+                    Upload document
+                  </button>
+                }
               />
             </div>
-            
-            {materials.length === 0 ? (
-              <p className="text-muted-foreground">No documents uploaded yet.</p>
-            ) : (
-              <div className="space-y-4">
-                {materials.map((material) => (
-                  <div key={material.id} className="border rounded-lg p-4">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <h4 className="font-medium">{material.name}</h4>
-                        <p className="text-sm text-muted-foreground mt-1">{material.file_name}</p>
-                      </div>
-                      <div className="flex flex-col items-end">
-                        {getStatusBadge(material.processing_status)}
-                      </div>
-                    </div>
-                    
-                    <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
-                      <div>
-                        <span className="text-muted-foreground">Type:</span> {material.material_type}
-                      </div>
-                      {material.file_size && (
-                        <div>
-                          <span className="text-muted-foreground">Size:</span> {Math.round(material.file_size / 1024)} KB
-                        </div>
-                      )}
-                      <div>
-                        <span className="text-muted-foreground">Created:</span> {new Date(material.created_at).toLocaleDateString()}
-                      </div>
-                    </div>
-                    
-                    {material.processing_status === 'failed' && material.processing_error && (
-                      <div className="mt-3 p-2 bg-red-50 border border-red-200 rounded text-sm text-red-700 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300">
-                        Error: {material.processing_error}
-                      </div>
-                    )}
 
-                    <div className="mt-3">
-                      <Link href={`/courses/${course.id}/materials/${material.id}`}>
-                        <Button size="sm" variant="outline" className="w-full sm:w-auto">
-                          <ExternalLinkIcon className="h-4 w-4 mr-2" />
-                          View
-                        </Button>
-                      </Link>
-                    </div>
-                  </div>
-                ))}
+            <div className="rounded-[14px] border border-border bg-card">
+              {materials.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">No documents uploaded yet.</p>
+              ) : (
+                materials.map((material) => {
+                  const meta = MATERIAL_STATUS_META[material.processing_status] || MATERIAL_STATUS_META.pending;
+                  return (
+                    <Link
+                      key={material.id}
+                      href={`/courses/${course.id}/materials/${material.id}`}
+                      className="flex w-full items-center gap-3 border-b border-border px-4 py-3 last:border-b-0 hover:bg-accent/50"
+                    >
+                      <FileTextIcon className="size-5 shrink-0 text-muted-foreground" />
+                      <p className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                        {material.name || material.file_name}
+                      </p>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                        {formatWallClockDateShort(material.created_at)}
+                      </span>
+                      <span className={`shrink-0 rounded-md px-2 py-1 text-[11px] font-semibold ${meta.className}`}>
+                        {meta.label}
+                      </span>
+                      <ChevronRightIcon className="size-[18px] shrink-0 text-muted-foreground" />
+                    </Link>
+                  );
+                })
+              )}
+            </div>
+            {materials.some((m) => m.processing_status === "failed" && m.processing_error) && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                {materials.find((m) => m.processing_status === "failed")?.processing_error}
               </div>
             )}
           </div>
-        ) : (
-          <GradingTab courseId={courseId} token={token} onGradeChange={setGrade} />
         )}
 
-        {/* Delete Confirmation Dialog */}
-        <AlertDialog open={deleteDialogOpen} onOpenChange={handleCancelDelete}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Confirm Deletion</AlertDialogTitle>
-              <AlertDialogDescription>
-                Delete &quot;{assignmentToDelete?.title}&quot;?
-                <br />
-                This assignment will be permanently removed.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {deleteError && (
-              <div className="text-destructive text-sm mb-2">
-                {deleteError}
-              </div>
-            )}
-            <AlertDialogFooter>
-              <AlertDialogCancel
-                disabled={deletingAssignmentId === assignmentToDelete?.id}
-              >
-                Cancel
-              </AlertDialogCancel>
-              <AlertDialogAction
-                onClick={(event) => {
-                  event.preventDefault();
-                  handleDeleteAssignment();
-                }}
-                disabled={deletingAssignmentId === assignmentToDelete?.id}
-              >
-                {deletingAssignmentId === assignmentToDelete?.id ? "Deleting..." : "Delete"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {activeView === "grading" && <GradingTab courseId={courseId} token={token} onGradeChange={setGrade} />}
       </div>
+
+      <AlertDialog open={deleteDialogOpen} onOpenChange={handleCancelDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirm Deletion</AlertDialogTitle>
+            <AlertDialogDescription>
+              Delete &quot;{assignmentToDelete?.title}&quot;?
+              <br />
+              This assignment will be permanently removed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError && <div className="mb-2 text-sm text-destructive">{deleteError}</div>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingAssignmentId === assignmentToDelete?.id}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                handleDeleteAssignment();
+              }}
+              disabled={deletingAssignmentId === assignmentToDelete?.id}
+            >
+              {deletingAssignmentId === assignmentToDelete?.id ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

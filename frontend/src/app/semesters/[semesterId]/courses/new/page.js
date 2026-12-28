@@ -24,12 +24,12 @@ import { MeetingTimeField } from "@/components/courses/meeting-time-field";
 import { meetingFormValueToSchedule } from "@/lib/course-schedule";
 import { DAY_OPTIONS } from "@/lib/course-schedule";
 import { PdfViewer } from "@/components/documents/pdf-viewer";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
-import { Loader2Icon } from "lucide-react";
+import { SetupProgressCard } from "@/components/semesters/setup-progress-card";
+import { usePageBreadcrumb } from "@/components/providers/breadcrumb-provider";
+import { CheckIcon, Loader2Icon, UploadIcon } from "lucide-react";
 
 const VALID_DAYS = new Set(DAY_OPTIONS.map((day) => day.value));
 const TIME_PATTERN = /^\d{2}:\d{2}$/;
@@ -69,7 +69,30 @@ async function pickNextAvailableColor(semesterId, token) {
   }
 }
 
+function WizardShell({ step, eyebrow, title, subtitle, onStepClick, disabledSteps, children }) {
+  return (
+    <div className="flex-1 px-9 py-[26px] pb-24 md:pb-[26px]">
+      <div className="flex flex-col gap-[23px]">
+        <div className="flex flex-col gap-1.5">
+          <p className="font-mono text-[11px] uppercase text-muted-foreground">{eyebrow}</p>
+          <h1 className="text-[39px] leading-[44px] font-bold tracking-tight text-foreground">{title}</h1>
+          <p className="text-[15px] text-muted-foreground">{subtitle}</p>
+        </div>
+
+        <div className="flex items-start gap-4">
+          <SetupProgressCard activeStep={step} onStepClick={onStepClick} disabledSteps={disabledSteps} />
+          <div className="flex flex-1 flex-col gap-[15px] rounded-[14px] border border-border bg-card p-5">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function NewCourseInSemesterPage() {
+  usePageBreadcrumb([{ label: "Semester setup" }]);
+
   const { semesterId } = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -275,6 +298,17 @@ export default function NewCourseInSemesterPage() {
     router.push(`/semesters/${semesterId}/courses`);
   };
 
+  const handleStepClick = (targetStep) => {
+    if (targetStep === 1) {
+      router.push(
+        `/semesters/new?semesterId=${semesterId}${draftCourseId ? `&courseId=${draftCourseId}` : ""}`
+      );
+      return;
+    }
+
+    setStep(targetStep === 2 ? "upload" : "review");
+  };
+
   const handleSave = async (event) => {
     event.preventDefault();
 
@@ -309,132 +343,177 @@ export default function NewCourseInSemesterPage() {
 
   if (step === "upload") {
     return (
-      <div className="mx-auto w-full max-w-lg px-4 py-10">
-        <Card>
-          <CardHeader>
-            <CardTitle>Add a course</CardTitle>
-            <CardDescription>
-              Upload a syllabus to autofill the course name, code,
-              description, and meeting schedule. You can review and change
-              anything before it&apos;s saved.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Input
-              type="file"
-              accept=".pdf,.docx,.pptx,.txt"
-              onChange={handleUpload}
-            />
+      <WizardShell
+        step={2}
+        eyebrow="Onboarding / Step 02 of 03"
+        title="Upload syllabus"
+        subtitle="Upload a syllabus to autofill the course name, code, description, and meeting schedule."
+        onStepClick={handleStepClick}
+        disabledSteps={draftCourseId ? [] : [3]}
+      >
+        <h2 className="text-[23px] font-bold text-foreground">Add a course</h2>
+        <p className="text-[13px] text-muted-foreground">
+          You can review and change anything before it&apos;s saved.
+        </p>
 
-            {error && <FieldError>{error}</FieldError>}
+        <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-background px-6 py-10 text-center">
+          <UploadIcon className="size-6 text-muted-foreground" />
+          <p className="text-[13px] font-semibold text-foreground">Click to upload a syllabus</p>
+          <p className="text-xs text-muted-foreground">PDF, DOCX, PPTX, or TXT</p>
+          <input
+            type="file"
+            accept=".pdf,.docx,.pptx,.txt"
+            onChange={handleUpload}
+            className="hidden"
+          />
+        </label>
 
-            <div className="flex items-center justify-between">
-              <Button type="button" variant="ghost" onClick={handleSkip}>
-                Skip, I&apos;ll enter details manually
-              </Button>
-              <Button type="button" variant="outline" onClick={handleCancel}>
-                Cancel
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+        {error && <FieldError>{error}</FieldError>}
+
+        <div className="h-px w-full bg-border" />
+
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleCancel}
+            className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-[9px] text-[13px] font-semibold text-foreground"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSkip}
+            className="text-[13px] font-semibold text-muted-foreground hover:text-foreground"
+          >
+            Skip, I&apos;ll enter details manually
+          </button>
+        </div>
+      </WizardShell>
     );
   }
 
   if (step === "working") {
     return (
-      <div className="mx-auto w-full max-w-lg px-4 py-10 text-center">
-        <Loader2Icon className="mx-auto mb-4 h-8 w-8 animate-spin text-muted-foreground" />
-        <p className="text-foreground">{workingMessage}</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {workingSeconds}s elapsed
-          {workingSeconds >= 15 &&
-            " - longer syllabi (and a busy AI provider) can take up to a minute or two"}
-        </p>
-      </div>
+      <WizardShell
+        step={2}
+        eyebrow="Onboarding / Step 02 of 03"
+        title="Upload syllabus"
+        subtitle="Upload a syllabus to autofill the course name, code, description, and meeting schedule."
+      >
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+          <Loader2Icon className="size-8 animate-spin text-muted-foreground" />
+          <p className="text-foreground">{workingMessage}</p>
+          <p className="text-sm text-muted-foreground">
+            {workingSeconds}s elapsed
+            {workingSeconds >= 15 &&
+              " - longer syllabi (and a busy AI provider) can take up to a minute or two"}
+          </p>
+        </div>
+      </WizardShell>
     );
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-10">
-      <div className={syllabusBlob ? "grid gap-6 md:grid-cols-2" : ""}>
+    <WizardShell
+      step={3}
+      eyebrow="Onboarding / Step 03 of 03"
+      title="Review and finish"
+      subtitle="Confirm or edit what we found. You can change this anytime."
+      onStepClick={handleStepClick}
+    >
+      <h2 className="text-[23px] font-bold text-foreground">Course details</h2>
+      <p className="text-[13px] text-muted-foreground">
+        {syllabusBlob
+          ? "Confirm or edit what we pulled from the syllabus."
+          : "Fill in the course details."}
+      </p>
+
+      <form onSubmit={handleSave} className={syllabusBlob ? "grid gap-5 lg:grid-cols-[320px_1fr]" : ""}>
         {syllabusBlob && (
-          <div className="max-h-[80vh] overflow-y-auto rounded-md border p-3">
+          <div className="max-h-[70vh] overflow-y-auto rounded-lg border border-border p-3">
             <PdfViewer blob={syllabusBlob} />
           </div>
         )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Review course details</CardTitle>
-            <CardDescription>
-              {syllabusBlob
-                ? "Confirm or edit what we pulled from the syllabus."
-                : "Fill in the course details."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSave} className="space-y-4">
-              <FieldGroup>
-                <Field name="name">
-                  <FieldLabel>Name</FieldLabel>
-                  <Input
-                    placeholder="Course name"
-                    value={form.name}
-                    onChange={(e) => setForm((c) => ({ ...c, name: e.target.value }))}
-                  />
-                </Field>
+        <div className="flex flex-col gap-[15px]">
+          <FieldGroup>
+            <Field name="name">
+              <FieldLabel className="text-[13px] font-semibold text-foreground">Name</FieldLabel>
+              <Input
+                placeholder="Course name"
+                value={form.name}
+                onChange={(e) => setForm((c) => ({ ...c, name: e.target.value }))}
+                className="rounded-lg border-border bg-background"
+              />
+            </Field>
 
-                <Field name="code">
-                  <FieldLabel>Code</FieldLabel>
-                  <Input
-                    placeholder="Course code"
-                    value={form.code}
-                    onChange={(e) => setForm((c) => ({ ...c, code: e.target.value }))}
-                  />
-                </Field>
+            <Field name="code">
+              <FieldLabel className="text-[13px] font-semibold text-foreground">Code</FieldLabel>
+              <Input
+                placeholder="Course code"
+                value={form.code}
+                onChange={(e) => setForm((c) => ({ ...c, code: e.target.value }))}
+                className="rounded-lg border-border bg-background"
+              />
+            </Field>
 
-                <Field name="description">
-                  <FieldLabel>Description</FieldLabel>
-                  <Textarea
-                    placeholder="Course description"
-                    value={form.description}
-                    onChange={(e) => setForm((c) => ({ ...c, description: e.target.value }))}
-                  />
-                </Field>
+            <Field name="description">
+              <FieldLabel className="text-[13px] font-semibold text-foreground">Description</FieldLabel>
+              <Textarea
+                placeholder="Course description"
+                value={form.description}
+                onChange={(e) => setForm((c) => ({ ...c, description: e.target.value }))}
+                className="rounded-lg border-border bg-background"
+              />
+            </Field>
 
-                <Field name="color">
-                  <FieldLabel>Color</FieldLabel>
-                  <CourseColorPicker
-                    value={form.color}
-                    onChange={(color) => setForm((c) => ({ ...c, color }))}
-                  />
-                </Field>
+            <Field name="color">
+              <FieldLabel className="text-[13px] font-semibold text-foreground">Color</FieldLabel>
+              <CourseColorPicker
+                value={form.color}
+                onChange={(color) => setForm((c) => ({ ...c, color }))}
+              />
+            </Field>
 
-                <Field name="meetingTime">
-                  <FieldLabel>Meeting Time</FieldLabel>
-                  <MeetingTimeField
-                    value={form.meetingTime}
-                    onChange={(value) => setForm((c) => ({ ...c, meetingTime: value }))}
-                  />
-                </Field>
-              </FieldGroup>
+            <Field name="meetingTime">
+              <FieldLabel className="text-[13px] font-semibold text-foreground">Meeting time</FieldLabel>
+              <MeetingTimeField
+                value={form.meetingTime}
+                onChange={(value) => setForm((c) => ({ ...c, meetingTime: value }))}
+              />
+            </Field>
+          </FieldGroup>
 
-              {error && <FieldError>{error}</FieldError>}
+          {error && <FieldError>{error}</FieldError>}
 
-              <div className="flex items-center justify-between">
-                <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
-                  Cancel
-                </Button>
-                <Button type="submit" disabled={isSaving}>
-                  {isSaving ? "Saving..." : "Save course"}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+          <div className="h-px w-full bg-border" />
+
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={isSaving}
+              className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-[9px] text-[13px] font-semibold text-foreground disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="flex items-center gap-2 rounded-lg bg-primary px-3 py-[9px] text-[13px] font-semibold text-primary-foreground disabled:opacity-50"
+            >
+              {isSaving ? (
+                "Saving..."
+              ) : (
+                <>
+                  <CheckIcon className="size-4" />
+                  Save course
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </form>
+    </WizardShell>
   );
 }

@@ -14,7 +14,9 @@ export async function fetchCourses(token) {
   });
 
   if (!response.ok) {
-    throw new Error(`Failed to fetch courses: ${response.status} ${response.statusText}`);
+    const error = new Error(`Failed to fetch courses: ${response.status} ${response.statusText}`);
+    error.status = response.status;
+    throw error;
   }
 
   return response.json();

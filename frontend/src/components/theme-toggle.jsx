@@ -5,13 +5,14 @@ import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Moon, Sun } from "lucide-react";
 
-export function ThemeToggle() {
+export function ThemeToggle({ variant = "ghost", className }) {
   const { theme, setTheme } = useTheme();
 
   return (
     <Button
-      variant="ghost"
+      variant={variant}
       size="icon"
+      className={className}
       onClick={() => setTheme(theme === "light" ? "dark" : "light")}
       aria-label="Toggle theme"
     >

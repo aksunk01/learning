@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Card, CardContent } from "@/components/ui/card";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CalculatorIcon } from "lucide-react";
 import {
   fetchGradingCategories,
   createGradingCategory,
@@ -15,6 +16,7 @@ import {
 import { fetchCourseAssignments, updateAssignment } from "@/lib/assignments-api";
 import { fetchCourseMaterials } from "@/lib/course-materials-api";
 import { GradingCategoryCard } from "@/components/courses/grading-category-card";
+import { GradeGauge, gradeTier } from "@/components/courses/grade-gauge";
 
 function formatPercent(value) {
   return value == null ? "—" : `${value.toFixed(1)}%`;
@@ -136,18 +138,12 @@ export function GradingTab({ courseId, token, onGradeChange }) {
     return <p className="text-muted-foreground">Loading grading breakdown...</p>;
   }
 
+  const overallPercent = grade?.overall_percent ?? null;
+  const tier = overallPercent != null ? gradeTier(overallPercent) : null;
+
   return (
     <div>
       {error && <div className="text-destructive text-sm mb-4">{error}</div>}
-
-      <Card className="mb-6">
-        <CardContent className="p-6">
-          <h3 className="text-sm font-medium text-muted-foreground mb-1">Current Grade</h3>
-          <p className="text-3xl font-bold">
-            {grade?.overall_percent != null ? formatPercent(grade.overall_percent) : "Not enough graded work yet"}
-          </p>
-        </CardContent>
-      </Card>
 
       {grade && Math.abs(grade.weight_sum - 100) > 0.01 && categories.length > 0 && (
         <div className="mb-4 p-3 rounded-md border border-yellow-300 bg-yellow-50 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-300">
@@ -162,72 +158,110 @@ export function GradingTab({ courseId, token, onGradeChange }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <h3 className="text-xl font-semibold">Grading Categories</h3>
+      <div className="flex flex-col gap-[18px] md:flex-row md:items-start">
+        <div className="flex w-full flex-col gap-4 rounded-[14px] border border-border bg-card p-[21px] md:w-[346px] md:shrink-0">
+          <p className="font-mono text-[11px] text-muted-foreground">CURRENT GRADE</p>
+          <div
+            className="flex w-full flex-col items-center gap-[5px] rounded-[14px] px-[27px] py-[21px]"
+            style={{ backgroundColor: tier?.tint ?? "var(--muted)" }}
+          >
+            <GradeGauge percent={overallPercent ?? 0} size={106} hideLabel />
+            <p className="font-mono text-[41px] font-normal tracking-tight" style={{ color: tier?.color }}>
+              {overallPercent != null ? formatPercent(overallPercent) : "\u2014"}
+            </p>
+            {tier && (
+              <span
+                className="rounded-md px-2 py-1 text-[11px] font-semibold"
+                style={{ backgroundColor: tier.tint, color: tier.color }}
+              >
+                {tier.letter(overallPercent)}
+              </span>
+            )}
+          </div>
+          <p className="text-[13px] text-muted-foreground">
+            {overallPercent != null ? "Based on graded work only." : "Not enough graded work yet."}
+          </p>
+          <Link
+            href="/grade-calculator"
+            className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-[9px] text-[13px] font-semibold text-foreground"
+          >
+            <CalculatorIcon className="size-4" />
+            Open Grade Calculator
+          </Link>
+        </div>
 
-        {syllabusMaterial && (
-          <Button size="sm" variant="outline" onClick={handleDetect} disabled={isDetecting}>
-            {isDetecting ? "Detecting..." : `Detect from "${syllabusMaterial.name}"`}
-          </Button>
-        )}
-      </div>
+        <div className="flex w-full flex-1 flex-col gap-[15px] rounded-[14px] border border-border bg-card p-[21px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[22px] font-bold text-foreground">Weighted categories</h3>
+              <p className="text-[13px] text-muted-foreground">Weights from your syllabus.</p>
+            </div>
+            {syllabusMaterial && (
+              <Button size="sm" variant="outline" onClick={handleDetect} disabled={isDetecting}>
+                {isDetecting ? "Detecting..." : `Detect from "${syllabusMaterial.name}"`}
+              </Button>
+            )}
+          </div>
 
-      {categories.length === 0 ? (
-        <p className="text-muted-foreground mb-6">
-          {syllabusMaterial
-            ? "No grading categories yet. Click \"Detect from Syllabus\" above to auto-extract them, or add one below."
-            : "No grading categories yet. Upload a document named \"Syllabus\" to auto-detect them, or add one below."}
-        </p>
-      ) : (
-        <div className="space-y-3 mb-6">
-          {grade?.categories.map((categoryGrade) => {
-            const category = categories.find((c) => c.id === categoryGrade.id);
-            if (!category) return null;
+          {categories.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {syllabusMaterial
+                ? "No grading categories yet. Click \"Detect from Syllabus\" above to auto-extract them, or add one below."
+                : "No grading categories yet. Upload a document named \"Syllabus\" to auto-detect them, or add one below."}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {grade?.categories.map((categoryGrade, index) => {
+                const category = categories.find((c) => c.id === categoryGrade.id);
+                if (!category) return null;
 
-            const categoryAssignments = assignments.filter((a) => a.category_id === category.id);
+                const categoryAssignments = assignments.filter((a) => a.category_id === category.id);
 
-            return (
-              <GradingCategoryCard
-                key={category.id}
-                category={category}
-                categoryGrade={categoryGrade}
-                categoryAssignments={categoryAssignments}
-                onSaveCategory={handleSaveCategory}
-                onDeleteCategory={handleDeleteCategory}
-                onSaveAssignmentScores={handleSaveCategoryScores}
+                return (
+                  <GradingCategoryCard
+                    key={category.id}
+                    index={index}
+                    category={category}
+                    categoryGrade={categoryGrade}
+                    categoryAssignments={categoryAssignments}
+                    onSaveCategory={handleSaveCategory}
+                    onDeleteCategory={handleDeleteCategory}
+                    onSaveAssignmentScores={handleSaveCategoryScores}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-2 border-t border-border pt-4">
+            <div>
+              <label className="text-sm text-muted-foreground block mb-1">Name</label>
+              <Input
+                placeholder="e.g. Homework"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                className="w-40"
               />
-            );
-          })}
+            </div>
+            <div>
+              <label className="text-sm text-muted-foreground block mb-1">Weight %</label>
+              <Input
+                type="number"
+                min="0"
+                max="100"
+                step="any"
+                placeholder="20"
+                value={newWeight}
+                onChange={(e) => setNewWeight(e.target.value)}
+                className="w-24"
+              />
+            </div>
+            <Button type="submit" disabled={isCreating || !newName.trim() || !newWeight}>
+              {isCreating ? "Adding..." : "Add Category"}
+            </Button>
+          </form>
         </div>
-      )}
-
-      <form onSubmit={handleCreate} className="flex flex-wrap items-end gap-2">
-        <div>
-          <label className="text-sm text-muted-foreground block mb-1">Name</label>
-          <Input
-            placeholder="e.g. Homework"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            className="w-40"
-          />
-        </div>
-        <div>
-          <label className="text-sm text-muted-foreground block mb-1">Weight %</label>
-          <Input
-            type="number"
-            min="0"
-            max="100"
-            step="any"
-            placeholder="20"
-            value={newWeight}
-            onChange={(e) => setNewWeight(e.target.value)}
-            className="w-24"
-          />
-        </div>
-        <Button type="submit" disabled={isCreating || !newName.trim() || !newWeight}>
-          {isCreating ? "Adding..." : "Add Category"}
-        </Button>
-      </form>
+      </div>
     </div>
   );
 }

@@ -56,6 +56,11 @@ class Course(Base):
         server_default="#3b82f6",
     )
 
+    archived: Mapped[bool] = mapped_column(
+        nullable=False,
+        server_default="false",
+    )
+
     user = relationship(
         "User",
         back_populates="courses",

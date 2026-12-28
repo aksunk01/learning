@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CourseSelect } from "@/components/courses/course-select";
 import { fetchCourseGrade } from "@/lib/grading-api";
 import { fetchCourseAssignments } from "@/lib/assignments-api";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { XIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { gradeTier } from "@/components/courses/grade-gauge";
+
+const CATEGORY_COLORS = ["#6545a8", "#08658f", "#08776d", "#b45309", "#be185d", "#4d7c0f"];
 
 function round(value, digits = 1) {
   const factor = 10 ** digits;
@@ -44,13 +46,14 @@ function computeCategoryScoreFromAssignments(assignments) {
 function buildRowsFromGrade(grade, assignmentsByCategory) {
   return grade.categories.map((category) => {
     const assignments = (assignmentsByCategory[category.id] ?? []).map(buildAssignmentDraft);
+    const actualScore =
+      category.percent === null || category.percent === undefined ? "" : String(round(category.percent));
     return {
       id: category.id,
       name: category.name,
       weight: String(category.weight_percent ?? 0),
-      score: category.percent === null || category.percent === undefined
-        ? ""
-        : String(round(category.percent)),
+      score: actualScore,
+      actualScore,
       assignments,
     };
   });
@@ -65,6 +68,7 @@ export default function GradeCalculatorPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [expandedCategoryIds, setExpandedCategoryIds] = useState(new Set());
+  const initialRowsRef = useRef([]);
 
   useEffect(() => {
     const storedToken = localStorage.getItem("access_token");
@@ -102,7 +106,9 @@ export default function GradeCalculatorPage() {
           (assignmentsByCategory[assignment.category_id] ??= []).push(assignment);
         }
 
-        setRows(buildRowsFromGrade(grade, assignmentsByCategory));
+        const loadedRows = buildRowsFromGrade(grade, assignmentsByCategory);
+        initialRowsRef.current = loadedRows;
+        setRows(loadedRows);
       } catch (err) {
         if (isCancelled) return;
         if (err.message.includes("401") || err.message.includes("403")) {
@@ -147,6 +153,10 @@ export default function GradeCalculatorPage() {
         };
       })
     );
+  };
+
+  const handleReset = () => {
+    setRows(initialRowsRef.current.map((row) => ({ ...row, assignments: row.assignments.map((a) => ({ ...a })) })));
   };
 
   const toggleCategoryExpanded = (categoryId) => {
@@ -205,122 +215,120 @@ export default function GradeCalculatorPage() {
     };
   }, [rows, target]);
 
+  const liveTier = result?.currentOverall != null ? gradeTier(result.currentOverall) : null;
+
   return (
-    <div className="flex-1 p-6 pb-24 md:pb-6">
-      <div className="mb-8 flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Grade Calculator</h1>
-          <p className="text-muted-foreground mt-2">
-            See what score you need on the rest of a course to hit your target grade.
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-1">
-          <CardHeader>
-            <CardTitle>Course</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
+    <div className="flex-1 px-9 py-[26px] pb-24 md:pb-[26px]">
+      <div className="flex flex-col gap-[23px]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex w-56 items-center gap-3">
             <CourseSelect token={token} value={courseId} onChange={setCourseId} />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="target-grade">Target overall grade (%)</Label>
-              <Input
-                id="target-grade"
-                type="number"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              />
-            </div>
-
-            {error && <p className="text-destructive text-sm">{error}</p>}
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Categories</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {!courseId && (
-              <p className="text-muted-foreground">Select a course to load its grading categories.</p>
+          </div>
+          <div className="flex items-center gap-3">
+            {courseId && (
+              <span className="rounded-md bg-muted px-2 py-1 font-mono text-[11px] font-semibold text-muted-foreground">
+                WHAT-IF MODE
+              </span>
             )}
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={!rows.length}
+              className="flex shrink-0 items-center gap-2 rounded-lg border border-border bg-background px-3 py-[9px] text-[13px] font-semibold text-foreground disabled:opacity-50"
+            >
+              <XIcon className="size-4" />
+              Reset scenario
+            </button>
+          </div>
+        </div>
 
-            {courseId && isLoading && <p className="text-muted-foreground">Loading...</p>}
+        {error && <p className="text-sm text-destructive">{error}</p>}
 
-            {courseId && !isLoading && rows.length === 0 && !error && (
-              <p className="text-muted-foreground">
-                This course has no grading categories yet.
-              </p>
-            )}
+        {!courseId && (
+          <p className="text-muted-foreground">Select a course to load its grading categories.</p>
+        )}
 
-            {rows.length > 0 && (
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  Weights and scores are prefilled from your current grades. Clear a score to
-                  treat that category as remaining, or edit any value to experiment. Expand a
-                  category to try hypothetical scores on individual assignments instead &mdash;
-                  nothing here is saved.
-                </p>
+        {courseId && isLoading && <p className="text-muted-foreground">Loading...</p>}
 
-                <div className="grid grid-cols-[1fr_7rem_7rem] gap-3 text-sm font-medium text-muted-foreground">
-                  <span>Category</span>
-                  <span>Weight %</span>
-                  <span>Score %</span>
-                </div>
+        {courseId && !isLoading && rows.length === 0 && !error && (
+          <p className="text-muted-foreground">This course has no grading categories yet.</p>
+        )}
 
-                {rows.map((row) => {
-                  const hasAssignments = row.assignments.length > 0;
-                  const isExpanded = expandedCategoryIds.has(row.id);
+        {rows.length > 0 && (
+          <div className="grid grid-cols-1 gap-[18px] lg:grid-cols-[1fr_380px]">
+            <div className="rounded-[14px] border border-border bg-card p-[19px]">
+              <h2 className="text-xl font-bold text-foreground">What-if scores</h2>
+              <p className="mt-1 text-[13px] text-muted-foreground">Category weights come from your syllabus.</p>
 
-                  return (
-                    <div key={row.id} className="space-y-2">
-                      <div className="grid grid-cols-[1fr_7rem_7rem] gap-3 items-center">
+              <div className="mt-6 grid grid-cols-[1fr_5rem_5rem_6rem] gap-3 border-b border-border pb-2 font-mono text-[11px] text-muted-foreground">
+                <span>CATEGORY</span>
+                <span>WEIGHT</span>
+                <span>ACTUAL</span>
+                <span>WHAT IF</span>
+              </div>
+
+              {rows.map((row, index) => {
+                const hasAssignments = row.assignments.length > 0;
+                const isExpanded = expandedCategoryIds.has(row.id);
+                const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+
+                return (
+                  <div key={row.id} className="border-b border-border py-3 last:border-b-0">
+                    <div className="grid grid-cols-[1fr_5rem_5rem_6rem] items-center gap-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
                         {hasAssignments ? (
                           <button
                             type="button"
                             onClick={() => toggleCategoryExpanded(row.id)}
-                            className="truncate text-left hover:underline"
+                            className="flex min-w-0 items-center gap-1 truncate text-left text-sm font-semibold text-foreground hover:underline"
                           >
-                            {isExpanded ? "▾" : "▸"} {row.name}
+                            {isExpanded ? (
+                              <ChevronDownIcon className="size-3.5 shrink-0" />
+                            ) : (
+                              <ChevronRightIcon className="size-3.5 shrink-0" />
+                            )}
+                            <span className="truncate">{row.name}</span>
                           </button>
                         ) : (
-                          <span className="truncate">{row.name}</span>
+                          <span className="truncate text-sm font-semibold text-foreground">{row.name}</span>
                         )}
-                        <Input
-                          type="number"
-                          value={row.weight}
-                          onChange={(e) => handleRowChange(row.id, "weight", e.target.value)}
-                        />
-                        <Input
-                          type="number"
-                          placeholder="remaining"
-                          value={row.score}
-                          disabled={hasAssignments}
-                          onChange={(e) => handleRowChange(row.id, "score", e.target.value)}
-                        />
                       </div>
+                      <Input
+                        type="number"
+                        value={row.weight}
+                        onChange={(e) => handleRowChange(row.id, "weight", e.target.value)}
+                        className="h-8 font-mono text-xs"
+                      />
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {row.actualScore ? `${row.actualScore}%` : "\u2014"}
+                      </span>
+                      <Input
+                        type="number"
+                        placeholder="remaining"
+                        value={row.score}
+                        disabled={hasAssignments}
+                        onChange={(e) => handleRowChange(row.id, "score", e.target.value)}
+                        className="h-8 font-mono text-xs"
+                      />
+                    </div>
 
-                      {hasAssignments && isExpanded && (
-                        <div className="ml-4 border-l pl-4">
-                          <div className="grid grid-cols-[1fr_6rem_6rem] gap-3 text-xs font-medium text-muted-foreground">
-                            <span>Assignment</span>
-                            <span>Score</span>
-                            <span>Points</span>
-                          </div>
-                          <div
-                            className={
-                              row.assignments.length > 5
-                                ? "mt-2 max-h-56 space-y-2 overflow-y-auto pr-1"
-                                : "mt-2 space-y-2"
-                            }
-                          >
+                    {hasAssignments && isExpanded && (
+                      <div className="ml-4 mt-3 border-l border-border pl-4">
+                        <div className="grid grid-cols-[1fr_6rem_6rem] gap-3 text-xs font-medium text-muted-foreground">
+                          <span>Assignment</span>
+                          <span>Score</span>
+                          <span>Points</span>
+                        </div>
+                        <div
+                          className={
+                            row.assignments.length > 5
+                              ? "mt-2 max-h-56 space-y-2 overflow-y-auto pr-1"
+                              : "mt-2 space-y-2"
+                          }
+                        >
                           {row.assignments.map((assignment) => (
-                            <div
-                              key={assignment.id}
-                              className="grid grid-cols-[1fr_6rem_6rem] gap-3 items-center"
-                            >
+                            <div key={assignment.id} className="grid grid-cols-[1fr_6rem_6rem] items-center gap-3">
                               <span className="truncate text-sm">{assignment.title}</span>
                               <Input
                                 type="number"
@@ -329,6 +337,7 @@ export default function GradeCalculatorPage() {
                                 onChange={(e) =>
                                   handleAssignmentChange(row.id, assignment.id, "score", e.target.value)
                                 }
+                                className="h-8"
                               />
                               <Input
                                 type="number"
@@ -336,64 +345,91 @@ export default function GradeCalculatorPage() {
                                 onChange={(e) =>
                                   handleAssignmentChange(row.id, assignment.id, "points", e.target.value)
                                 }
+                                className="h-8"
                               />
                             </div>
                           ))}
-                          </div>
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col gap-[18px]">
+              <div className="rounded-[14px] border border-border bg-card p-[19px]">
+                <p className="font-mono text-[11px] text-muted-foreground">LIVE PROJECTED GRADE</p>
+                <div className="mt-3 flex items-end gap-2">
+                  <span className="font-mono text-[34px] font-semibold leading-none" style={{ color: liveTier?.color }}>
+                    {result?.currentOverall != null ? `${result.currentOverall}%` : "\u2014"}
+                  </span>
+                  {liveTier && (
+                    <span
+                      className="mb-1 rounded-md px-2 py-1 text-[11px] font-semibold"
+                      style={{ backgroundColor: liveTier.tint, color: liveTier.color }}
+                    >
+                      {liveTier.letter(result.currentOverall)}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-2 text-[13px] text-muted-foreground">Based on the what-if scores above.</p>
               </div>
-            )}
-          </CardContent>
-        </Card>
+
+              <div className="rounded-[14px] border border-border bg-card p-[19px]">
+                <h3 className="text-lg font-bold text-foreground">What do I need?</h3>
+                <div className="mt-4 flex flex-col gap-1.5">
+                  <label htmlFor="target-grade" className="text-sm text-muted-foreground">
+                    Target course grade
+                  </label>
+                  <Input
+                    id="target-grade"
+                    type="number"
+                    value={target}
+                    onChange={(e) => setTarget(e.target.value)}
+                  />
+                </div>
+
+                {result && (
+                  <>
+                    <div className="my-4 border-t border-border" />
+                    {result.remainingWeight === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        No remaining weight left to earn &mdash; your final grade is{" "}
+                        <span className="font-semibold text-foreground">{result.currentOverall ?? "unknown"}%</span>,{" "}
+                        {result.achieved === true && "which meets your target."}
+                        {result.achieved === false && "which does not meet your target."}
+                      </p>
+                    ) : (
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm text-muted-foreground">Required average</span>
+                        <span
+                          className={`font-mono text-lg font-semibold ${
+                            result.neededAverage > 100
+                              ? "text-destructive"
+                              : result.neededAverage <= 0
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-foreground"
+                          }`}
+                        >
+                          {result.neededAverage}%
+                        </span>
+                      </div>
+                    )}
+                    {result.remainingWeight > 0 && (
+                      <p className="mt-2 text-[13px] text-muted-foreground">
+                        Across the remaining {result.remainingWeight}% of the course, to reach {target}% overall.
+                        {result.neededAverage > 100 && " That isn't achievable with the current weights."}
+                        {result.neededAverage <= 0 && " You've already secured this grade."}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
-
-      {result && (
-        <Card className="mt-6">
-          <CardHeader>
-            <CardTitle>Result</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {result.currentOverall !== null && (
-              <p>
-                Current grade from completed work:{" "}
-                <span className="font-semibold">{result.currentOverall}%</span>
-              </p>
-            )}
-
-            {result.remainingWeight === 0 ? (
-              <p>
-                There is no remaining weight left to earn &mdash; your final grade is{" "}
-                <span className="font-semibold">{result.currentOverall ?? "unknown"}%</span>,{" "}
-                {result.achieved === true && "which meets your target."}
-                {result.achieved === false && "which does not meet your target."}
-              </p>
-            ) : (
-              <p>
-                You need to average{" "}
-                <span
-                  className={`font-semibold ${
-                    result.neededAverage > 100
-                      ? "text-destructive"
-                      : result.neededAverage <= 0
-                      ? "text-green-600 dark:text-green-500"
-                      : ""
-                  }`}
-                >
-                  {result.neededAverage}%
-                </span>{" "}
-                on the remaining {result.remainingWeight}% of the course to reach a{" "}
-                {target}% overall grade.
-                {result.neededAverage > 100 && " That isn't achievable with the current weights."}
-                {result.neededAverage <= 0 && " You've already secured this grade."}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }
