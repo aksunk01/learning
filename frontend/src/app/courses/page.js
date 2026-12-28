@@ -119,6 +119,11 @@ export default function CoursesPage() {
     };
   }, [token, courses]);
 
+  const handleToggleFavorite = async (semesterId) => {
+    await setFavoriteSemester(semesterId);
+    setSelectedSemesterId(semesterId);
+  };
+
   const handleCourseCreated = (createdCourse) => {
     setCourses((current) => [...current, createdCourse]);
   };
