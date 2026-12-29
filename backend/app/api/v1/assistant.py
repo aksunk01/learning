@@ -82,6 +82,7 @@ def ask(request: AskRequest, db: Session = Depends(get_db), current_user: User =
             question=request.question,
             limit=request.limit,
             course_id=request.course_id,
+            semester_id=request.semester_id,
             conversation=conversation
         )
     except Exception as e:
@@ -117,6 +118,7 @@ def ask_stream(request: AskRequest, db: Session = Depends(get_db), current_user:
                 question=request.question,
                 limit=request.limit,
                 course_id=request.course_id,
+                semester_id=request.semester_id,
                 conversation=conversation
             ):
                 if event["type"] == "sources":

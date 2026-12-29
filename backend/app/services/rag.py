@@ -79,7 +79,7 @@ class RAGService:
 
         return None
 
-    def _match_course_by_keyword(self, db: Session, user_id: UUID, question: str) -> UUID | None:
+    def _match_course_by_keyword(self, db: Session, user_id: UUID, question: str, semester_id: UUID | None = None) -> UUID | None:
         """Vector similarity on generic syllabus text can be too noisy to tell
         two courses apart (midterm/schedule boilerplate reads the same
         everywhere). If the question explicitly names a course - by code, a
@@ -87,7 +87,12 @@ class RAGService:
         "Artificial Intelligence" - that textual signal is far stronger than
         an ambiguous vector match and should win outright. Returns the course
         id only when exactly one course matches, to avoid false confidence."""
-        courses = db.query(Course).filter(Course.user_id == user_id).all()
+        query = db.query(Course).filter(Course.user_id == user_id)
+
+        if semester_id is not None:
+            query = query.filter(Course.semester_id == semester_id)
+
+        courses = query.all()
 
         if not courses:
             return None
@@ -160,7 +165,7 @@ class RAGService:
         except GenerationError:
             return self._is_task_query_heuristic(question)
 
-    def _build_task_context(self, db: Session, user_id: UUID, course_id: UUID | None = None) -> str | None:
+    def _build_task_context(self, db: Session, user_id: UUID, course_id: UUID | None = None, semester_id: UUID | None = None) -> str | None:
         """Build a context string listing the user's overdue and upcoming
         assignments (course, type, due date, weight/points where known), each
         labeled [1], [2], ... so the model can cite which assignment it's
@@ -172,7 +177,10 @@ class RAGService:
         what's closest to now is what "what should I prioritize" questions
         actually care about anyway.
         """
-        assignments = query_overdue_assignments(db=db, user_id=user_id) + query_upcoming_assignments(db=db, user_id=user_id)
+        assignments = (
+            query_overdue_assignments(db=db, user_id=user_id, semester_id=semester_id)
+            + query_upcoming_assignments(db=db, user_id=user_id, semester_id=semester_id)
+        )
 
         if course_id is not None:
             assignments = [a for a in assignments if a.course_id == course_id]
@@ -259,7 +267,7 @@ class RAGService:
 
         return header + "\n\n" + "\n".join(lines)
 
-    def _build_context(self, db: Session, user_id: UUID, question: str, limit: int, course_id: UUID | None = None, conversation: Conversation | None = None):
+    def _build_context(self, db: Session, user_id: UUID, question: str, limit: int, course_id: UUID | None = None, conversation: Conversation | None = None, semester_id: UUID | None = None):
         """Run retrieval and build the (context, sources, detected_course_id) tuple
         shared by ask and ask_stream.
 
@@ -289,7 +297,7 @@ class RAGService:
             results = raw_results
             detected_course_id = course_id
         else:
-            keyword_course_id = self._match_course_by_keyword(db, user_id, question)
+            keyword_course_id = self._match_course_by_keyword(db, user_id, question, semester_id=semester_id)
 
             if keyword_course_id is not None:
                 raw_results = self.retrieval_service.search_course(
@@ -306,7 +314,8 @@ class RAGService:
                     db=db,
                     user_id=user_id,
                     query=question,
-                    limit=max(limit, _AUTO_DETECT_CANDIDATE_LIMIT)
+                    limit=max(limit, _AUTO_DETECT_CANDIDATE_LIMIT),
+                    semester_id=semester_id
                 )
 
                 if not raw_results:
@@ -417,11 +426,12 @@ Source: {material.file_name}, {location}
             for message in conversation.messages[-max_turns:]
         ]
 
-    def ask(self, db: Session, user_id: UUID, question: str, limit: int = 5, course_id: UUID | None = None, conversation: Conversation | None = None) -> dict:
+    def ask(self, db: Session, user_id: UUID, question: str, limit: int = 5, course_id: UUID | None = None, conversation: Conversation | None = None, semester_id: UUID | None = None) -> dict:
+        scope_semester_id = semester_id if course_id is None else None
         history = self._build_history_messages(conversation)
 
         if self._detect_task_query(question):
-            task_context = self._build_task_context(db, user_id, course_id)
+            task_context = self._build_task_context(db, user_id, course_id, semester_id=scope_semester_id)
 
             if task_context is None:
                 return {
@@ -444,7 +454,7 @@ Source: {material.file_name}, {location}
                 "course_id": course_id
             }
 
-        context, sources, detected_course_id = self._build_context(db, user_id, question, limit, course_id, conversation)
+        context, sources, detected_course_id = self._build_context(db, user_id, question, limit, course_id, conversation, semester_id=scope_semester_id)
 
         if context is None:
             return {
@@ -465,19 +475,20 @@ Source: {material.file_name}, {location}
             "course_id": detected_course_id
         }
 
-    def ask_stream(self, db: Session, user_id: UUID, question: str, limit: int = 5, course_id: UUID | None = None, conversation: Conversation | None = None) -> Iterator[dict]:
+    def ask_stream(self, db: Session, user_id: UUID, question: str, limit: int = 5, course_id: UUID | None = None, conversation: Conversation | None = None, semester_id: UUID | None = None) -> Iterator[dict]:
         """Yield {"type": "sources"|"token"|"done", ...} events as the answer is generated."""
+        scope_semester_id = semester_id if course_id is None else None
         history = self._build_history_messages(conversation)
 
         if self._detect_task_query(question):
-            task_context = self._build_task_context(db, user_id, course_id)
+            task_context = self._build_task_context(db, user_id, course_id, semester_id=scope_semester_id)
 
             if task_context is None:
                 yield {
                     "type": "answer",
                     "answer": "You don't have any overdue or upcoming assignments tracked right now.",
                     "sources": [],
-                    "course_id": course_id
+                    "course_id": str(course_id) if course_id else None
                 }
                 return
 
@@ -495,7 +506,7 @@ Source: {material.file_name}, {location}
             yield {"type": "done"}
             return
 
-        context, sources, detected_course_id = self._build_context(db, user_id, question, limit, course_id, conversation)
+        context, sources, detected_course_id = self._build_context(db, user_id, question, limit, course_id, conversation, semester_id=scope_semester_id)
 
         if context is None:
             yield {

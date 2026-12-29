@@ -53,7 +53,7 @@ class RetrievalService:
 
         return results
 
-    def search_user(self, db: Session, user_id: UUID, query: str, limit: int = 5, max_distance: float = MAX_COSINE_DISTANCE):
+    def search_user(self, db: Session, user_id: UUID, query: str, limit: int = 5, max_distance: float = MAX_COSINE_DISTANCE, semester_id: UUID | None = None):
         """Cross-course search for auto-detection: same join as search_course but
         without the Course.id filter, scoped only to the user's own materials.
         Returns (DocumentChunk, CourseMaterial, Course, distance) tuples."""
@@ -61,7 +61,7 @@ class RetrievalService:
 
         distance = DocumentChunk.embedding.cosine_distance(query_embedding)
 
-        results = (
+        search_query = (
             db.query(
                 DocumentChunk,
                 CourseMaterial,
@@ -80,6 +80,13 @@ class RetrievalService:
                 DocumentChunk.embedding.isnot(None),
                 distance <= max_distance
             )
+        )
+
+        if semester_id is not None:
+            search_query = search_query.filter(Course.semester_id == semester_id)
+
+        results = (
+            search_query
             .order_by(distance)
             .limit(limit)
             .all()
