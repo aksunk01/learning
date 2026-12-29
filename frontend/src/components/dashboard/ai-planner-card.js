@@ -1,23 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SparklesIcon, CheckIcon } from "lucide-react";
 import { fetchTodayPlan } from "@/lib/planner-api";
 import { updateAssignmentCompletion } from "@/lib/assignments-api";
 import { hexToRgba, DEFAULT_COURSE_COLOR } from "@/lib/colors";
 
-export function AiPlannerCard({ token, getCourseColor, onDataChanged }) {
+export function AiPlannerCard({ token, semesterId, getCourseColor, onDataChanged }) {
   const [todayPlan, setTodayPlan] = useState(null);
   const [completingId, setCompletingId] = useState(null);
+  const semesterIdRef = useRef(semesterId);
+  useEffect(() => {
+    semesterIdRef.current = semesterId;
+  }, [semesterId]);
 
-  const load = () => {
-    if (!token) return;
-    fetchTodayPlan(token)
-      .then(setTodayPlan)
+  useEffect(() => {
+    if (!token) return undefined;
+    let isCancelled = false;
+    fetchTodayPlan(token, semesterId)
+      .then((data) => {
+        if (!isCancelled) setTodayPlan(data);
+      })
       .catch(() => {});
-  };
-
-  useEffect(load, [token]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [token, semesterId]);
 
   const handleComplete = async (item) => {
     setCompletingId(item.assignment_id);
@@ -25,7 +33,12 @@ export function AiPlannerCard({ token, getCourseColor, onDataChanged }) {
       await updateAssignmentCompletion(item.assignment_id, true, token, {
         actualMinutes: item.estimated_minutes,
       });
-      load();
+      const requestedSemesterId = semesterIdRef.current;
+      fetchTodayPlan(token, requestedSemesterId)
+        .then((data) => {
+          if (semesterIdRef.current === requestedSemesterId) setTodayPlan(data);
+        })
+        .catch(() => {});
       onDataChanged?.();
     } finally {
       setCompletingId(null);

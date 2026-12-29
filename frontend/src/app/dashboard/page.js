@@ -99,14 +99,27 @@ export default function DashboardPage() {
     Promise.resolve().then(() => setToken(storedToken));
   }, [router]);
 
+  const selectedSemesterIdRef = useRef(selectedSemesterId);
+  useEffect(() => {
+    selectedSemesterIdRef.current = selectedSemesterId;
+  }, [selectedSemesterId]);
+  const dashboardLoadGenRef = useRef(0);
+
   const loadDashboardData = useCallback(
     async ({ silent = false } = {}) => {
       if (!silent) setIsLoading(true);
 
+      const requestedSemesterId = selectedSemesterIdRef.current;
+      const loadGen = ++dashboardLoadGenRef.current;
+      const shouldApply = () =>
+        loadGen === dashboardLoadGenRef.current && requestedSemesterId === selectedSemesterIdRef.current;
+
       try {
-        const data = await fetchDashboard(token, selectedSemesterId);
+        const data = await fetchDashboard(token, requestedSemesterId);
+        if (!shouldApply()) return;
         setDashboardData(data);
       } catch (err) {
+        if (!shouldApply()) return;
         if (err.message.includes("401") || err.message.includes("403")) {
           // Authentication error
           localStorage.removeItem("access_token");
@@ -115,10 +128,10 @@ export default function DashboardPage() {
           setError("Failed to load dashboard data");
         }
       } finally {
-        if (!silent) setIsLoading(false);
+        if (loadGen === dashboardLoadGenRef.current) setIsLoading(false);
       }
     },
-    [router, token, selectedSemesterId]
+    [router, token]
   );
 
   useEffect(() => {
@@ -199,19 +212,26 @@ export default function DashboardPage() {
 
     let isCancelled = false;
     const todayKey = formatDateKey(new Date());
+    Promise.resolve().then(() => {
+      if (!isCancelled) setTodayAssignments([]);
+    });
 
-    fetchAssignmentsInRange(todayKey, todayKey, token, { includeCompleted: true })
+    fetchAssignmentsInRange(todayKey, todayKey, token, {
+      includeCompleted: true,
+      semesterId: selectedSemesterId,
+    })
       .then((data) => {
         if (!isCancelled) setTodayAssignments(data);
       })
       .catch(() => {
         // Day schedule sidebar just stays empty if this fails
+        if (!isCancelled) setTodayAssignments([]);
       });
 
     return () => {
       isCancelled = true;
     };
-  }, [token]);
+  }, [token, selectedSemesterId]);
 
   useEffect(() => {
     if (!token) return;
@@ -414,7 +434,7 @@ export default function DashboardPage() {
             </div>
           </CardContent>
         </Card>
-        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
         {addMenuDialogs}
       </div>
     );
@@ -432,7 +452,7 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="text-destructive">{error}</div>
-        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
         {addMenuDialogs}
       </div>
     );
@@ -462,7 +482,7 @@ export default function DashboardPage() {
 
   if (layout === "standard") {
     return (
-      <div className="flex h-dvh flex-col overflow-hidden p-6 pb-24 md:pb-6">
+      <div className="flex h-[calc(100dvh-var(--topbar-height,0px))] flex-col overflow-hidden p-6 pb-24 md:pb-6">
         <div className="min-h-0 flex-1">
           <StandardDashboard
             counts={counts}
@@ -478,10 +498,11 @@ export default function DashboardPage() {
             onAssignmentClick={handleAssignmentClick}
             onCourseClick={handleCourseClick}
             token={token}
+            semesterId={selectedSemesterId}
             onDataChanged={() => loadDashboardData({ silent: true })}
           />
         </div>
-        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
         {addMenuDialogs}
       </div>
     );
@@ -551,7 +572,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} />
+      <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
       {addMenuDialogs}
     </div>
   );

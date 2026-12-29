@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Sheet,
@@ -16,7 +16,7 @@ import { updateAssignmentCompletion } from "@/lib/assignments-api";
 import { PlannerItemCard } from "@/components/planner/planner-item-card";
 import { CompleteTimeDialog } from "@/components/planner/complete-time-dialog";
 
-export function PlannerPanel({ open, onOpenChange, token }) {
+export function PlannerPanel({ open, onOpenChange, token, semesterId }) {
   const router = useRouter();
 
   const [todayPlan, setTodayPlan] = useState(null);
@@ -25,15 +25,21 @@ export function PlannerPanel({ open, onOpenChange, token }) {
 
   const [completingItem, setCompletingItem] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const semesterIdRef = useRef(semesterId);
+  useEffect(() => {
+    semesterIdRef.current = semesterId;
+  }, [semesterId]);
 
-  const loadPlanner = async (activeToken) => {
+  const loadPlanner = async (activeToken, requestedSemesterId, shouldApply = () => true) => {
     setIsLoading(true);
     setError("");
 
     try {
-      const today = await fetchTodayPlan(activeToken);
+      const today = await fetchTodayPlan(activeToken, requestedSemesterId);
+      if (!shouldApply()) return;
       setTodayPlan(today);
     } catch (err) {
+      if (!shouldApply()) return;
       if (err.status === 401 || err.status === 403) {
         localStorage.removeItem("access_token");
         router.push("/login");
@@ -41,15 +47,19 @@ export function PlannerPanel({ open, onOpenChange, token }) {
       }
       setError(err.message || "Failed to load planner");
     } finally {
-      setIsLoading(false);
+      if (shouldApply()) setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    if (!open || !token) return;
-    Promise.resolve().then(() => loadPlanner(token));
+    if (!open || !token) return undefined;
+    let isCancelled = false;
+    Promise.resolve().then(() => loadPlanner(token, semesterId, () => !isCancelled));
+    return () => {
+      isCancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, token]);
+  }, [open, token, semesterId]);
 
   const handleCompleteClick = (item) => {
     setCompletingItem(item);
@@ -65,7 +75,8 @@ export function PlannerPanel({ open, onOpenChange, token }) {
       setError(err.message || "Failed to mark task complete");
     } finally {
       setCompletingItem(null);
-      loadPlanner(token);
+      const requestedSemesterId = semesterIdRef.current;
+      loadPlanner(token, requestedSemesterId, () => semesterIdRef.current === requestedSemesterId);
     }
   };
 
