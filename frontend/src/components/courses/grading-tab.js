@@ -182,7 +182,7 @@ export function GradingTab({ courseId, token, onGradeChange }) {
             {overallPercent != null ? "Based on graded work only." : "Not enough graded work yet."}
           </p>
           <Link
-            href="/grade-calculator"
+            href={`/grade-calculator?courseId=${courseId}`}
             className="flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-[9px] text-[13px] font-semibold text-foreground"
           >
             <CalculatorIcon className="size-4" />

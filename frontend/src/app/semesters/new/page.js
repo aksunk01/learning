@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createSemester, fetchSemester, updateSemester } from "@/lib/semesters-api";
 import { Field, FieldGroup, FieldLabel, FieldError } from "@/components/ui/field";
@@ -17,6 +17,14 @@ const TIME_ZONE_OPTIONS = [
 ];
 
 export default function NewSemesterPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewSemesterForm />
+    </Suspense>
+  );
+}
+
+function NewSemesterForm() {
   usePageBreadcrumb([{ label: "Semester setup" }]);
 
   const router = useRouter();
