@@ -128,7 +128,7 @@ export default function DashboardPage() {
           setError("Failed to load dashboard data");
         }
       } finally {
-        if (!silent && shouldApply()) setIsLoading(false);
+        if (loadGen === dashboardLoadGenRef.current) setIsLoading(false);
       }
     },
     [router, token]
