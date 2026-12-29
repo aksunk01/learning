@@ -259,10 +259,12 @@ export default function DashboardPage() {
   }, [token]);
 
   const handleToggleFavorite = async (semesterId) => {
-    // Don't set selectedSemesterId here: setFavoriteSemester silently drops failed/
-    // superseded calls, and the ready-sync effect above already applies the
-    // provider's resolved effectiveSemesterId once it actually updates.
-    await setFavoriteSemester(semesterId);
+    // Only move the view once setFavoriteSemester confirms the write actually applied
+    // (not dropped as failed/superseded) - the ready-sync effect alone can miss this when
+    // semesterId was already the effective semester, since effectiveSemesterId's value
+    // wouldn't change and the effect wouldn't re-fire.
+    const applied = await setFavoriteSemester(semesterId);
+    if (applied) setSelectedSemesterId(semesterId);
   };
 
   // Helper function to get course name by ID
@@ -450,7 +452,7 @@ export default function DashboardPage() {
     );
   }
 
-  if (error) {
+  if (error || (semesterScopeStatus === "error" && selectedSemesterId === undefined)) {
     return (
       <div className="flex-1 p-6 pb-24 md:pb-6">
         <div className="mb-8 flex justify-between items-center">
@@ -462,7 +464,7 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="flex items-center gap-3 text-destructive">
-          <span>{error}</span>
+          <span>{error || "Couldn't load your semesters."}</span>
           {semesterScopeStatus === "error" && selectedSemesterId === undefined && (
             <Button size="sm" variant="outline" onClick={handleRetryScope}>
               Retry

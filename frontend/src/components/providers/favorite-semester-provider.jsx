@@ -107,9 +107,12 @@ export function FavoriteSemesterProvider({ children }) {
       const updated = await updateProfile(token, { favorite_semester_id: semesterId });
       if (sessionGen === sessionGenRef.current && favGen === favoriteGenRef.current) {
         setFavoriteSemesterId(updated.favorite_semester_id ?? null);
+        return true;
       }
+      return false;
     } catch {
       // Favorite star just doesn't update if this fails
+      return false;
     }
   }, []);
 
