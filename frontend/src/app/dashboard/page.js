@@ -264,7 +264,7 @@ export default function DashboardPage() {
     // semesterId was already the effective semester, since effectiveSemesterId's value
     // wouldn't change and the effect wouldn't re-fire.
     const applied = await setFavoriteSemester(semesterId);
-    if (applied) setSelectedSemesterId(semesterId);
+    if (applied && semesterId !== null) setSelectedSemesterId(semesterId);
   };
 
   // Helper function to get course name by ID
