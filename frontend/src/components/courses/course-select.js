@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Select,
   SelectContent,
@@ -12,8 +12,9 @@ import { fetchCourses } from "@/lib/courses-api";
 
 const NONE_VALUE = "__none__";
 
-export function CourseSelect({ token, value, onChange, allowNone = false, noneLabel = "No course" }) {
+export function CourseSelect({ token, value, onChange, allowNone = false, noneLabel = "No course", autoSelectFirst = false }) {
   const [courses, setCourses] = useState([]);
+  const hasAutoSelected = useRef(false);
 
   useEffect(() => {
     if (!token) return;
@@ -32,6 +33,12 @@ export function CourseSelect({ token, value, onChange, allowNone = false, noneLa
       isCancelled = true;
     };
   }, [token]);
+
+  useEffect(() => {
+    if (!autoSelectFirst || hasAutoSelected.current || value || courses.length === 0) return;
+    hasAutoSelected.current = true;
+    onChange(courses[0].id);
+  }, [autoSelectFirst, courses, value, onChange]);
 
   return (
     <Select

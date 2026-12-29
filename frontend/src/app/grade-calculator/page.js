@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CourseSelect } from "@/components/courses/course-select";
 import { fetchCourseGrade } from "@/lib/grading-api";
 import { fetchCourseAssignments } from "@/lib/assignments-api";
@@ -60,9 +60,18 @@ function buildRowsFromGrade(grade, assignmentsByCategory) {
 }
 
 export default function GradeCalculatorPage() {
+  return (
+    <Suspense fallback={null}>
+      <GradeCalculator />
+    </Suspense>
+  );
+}
+
+function GradeCalculator() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [token, setToken] = useState(null);
-  const [courseId, setCourseId] = useState(null);
+  const [courseId, setCourseId] = useState(() => searchParams.get("courseId"));
   const [rows, setRows] = useState([]);
   const [target, setTarget] = useState("90");
   const [isLoading, setIsLoading] = useState(false);
@@ -222,7 +231,7 @@ export default function GradeCalculatorPage() {
       <div className="flex flex-col gap-[23px]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex w-56 items-center gap-3">
-            <CourseSelect token={token} value={courseId} onChange={setCourseId} />
+            <CourseSelect token={token} value={courseId} onChange={setCourseId} autoSelectFirst />
           </div>
           <div className="flex items-center gap-3">
             {courseId && (
@@ -307,7 +316,6 @@ export default function GradeCalculatorPage() {
                         type="number"
                         placeholder="remaining"
                         value={row.score}
-                        disabled={hasAssignments}
                         onChange={(e) => handleRowChange(row.id, "score", e.target.value)}
                         className="h-8 font-mono text-xs"
                       />
