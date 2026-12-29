@@ -16,7 +16,7 @@ import { updateAssignmentCompletion } from "@/lib/assignments-api";
 import { PlannerItemCard } from "@/components/planner/planner-item-card";
 import { CompleteTimeDialog } from "@/components/planner/complete-time-dialog";
 
-export function PlannerPanel({ open, onOpenChange, token, semesterId }) {
+export function PlannerPanel({ open, onOpenChange, token, semesterId, scopeReady = true }) {
   const router = useRouter();
 
   const [todayPlan, setTodayPlan] = useState(null);
@@ -52,14 +52,14 @@ export function PlannerPanel({ open, onOpenChange, token, semesterId }) {
   };
 
   useEffect(() => {
-    if (!open || !token) return undefined;
+    if (!open || !token || !scopeReady) return undefined;
     let isCancelled = false;
     Promise.resolve().then(() => loadPlanner(token, semesterId, () => !isCancelled));
     return () => {
       isCancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, token, semesterId]);
+  }, [open, token, semesterId, scopeReady]);
 
   const handleCompleteClick = (item) => {
     setCompletingItem(item);

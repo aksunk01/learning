@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { ChevronRight, CalendarIcon, ChevronDown } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { MAIN_NAV_ITEMS } from "@/components/navigation/app-dock";
 import {
   DropdownMenu,
@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import { useBreadcrumb } from "@/components/providers/breadcrumb-provider";
-import { fetchSemesters } from "@/lib/semesters-api";
 import Link from "next/link";
 
 function useSectionLabel(pathname) {
@@ -25,8 +24,7 @@ export function Topbar() {
   const pathname = usePathname();
   const sectionLabel = useSectionLabel(pathname);
   const { segments: customSegments } = useBreadcrumb();
-  const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
-  const [semesters, setSemesters] = useState([]);
+  const { setFavoriteSemester, semesters, effectiveSemesterId } = useFavoriteSemester();
   const topbarRef = useRef(null);
 
   useLayoutEffect(() => {
@@ -47,26 +45,12 @@ export function Topbar() {
     };
   });
 
-  useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-    let isCancelled = false;
-    fetchSemesters(token)
-      .then((data) => {
-        if (!isCancelled) setSemesters(data);
-      })
-      .catch(() => {});
-    return () => {
-      isCancelled = true;
-    };
-  }, []);
-
   const isFullScreenViewer = /^\/courses\/[^/]+\/materials\/[^/]+$/.test(pathname);
   if (pathname === "/" || pathname === "/login" || isFullScreenViewer) {
     return null;
   }
 
-  const favoriteSemester = semesters.find((s) => s.id === favoriteSemesterId);
+  const favoriteSemester = semesters.find((s) => s.id === effectiveSemesterId);
 
   return (
     <div
