@@ -142,11 +142,17 @@ export default function DashboardPage() {
   }, [semesterScopeStatus, effectiveSemesterId]);
 
   useEffect(() => {
-    // undefined = scope not resolved yet
-    if (!token || !userLoaded || selectedSemesterId === undefined) return;
+    // undefined = scope not resolved yet. Don't block on that forever when scope
+    // resolution itself failed (semesterScopeStatus === "error") - that failure can be
+    // caused by an expired/401 token, and loadDashboardData's own catch block is the
+    // only place that redirects an expired session to /login. Run unscoped so that
+    // 401 detection still happens; a non-auth scope failure is still surfaced by the
+    // separate error effect below.
+    if (!token || !userLoaded) return;
+    if (selectedSemesterId === undefined && semesterScopeStatus !== "error") return;
     loadDashboardData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, selectedSemesterId, userLoaded]);
+  }, [token, selectedSemesterId, userLoaded, semesterScopeStatus]);
 
   useEffect(() => {
     if (semesterScopeStatus === "error" && selectedSemesterId === undefined) {
@@ -253,8 +259,10 @@ export default function DashboardPage() {
   }, [token]);
 
   const handleToggleFavorite = async (semesterId) => {
+    // Don't set selectedSemesterId here: setFavoriteSemester silently drops failed/
+    // superseded calls, and the ready-sync effect above already applies the
+    // provider's resolved effectiveSemesterId once it actually updates.
     await setFavoriteSemester(semesterId);
-    setSelectedSemesterId(semesterId);
   };
 
   // Helper function to get course name by ID
