@@ -7,6 +7,7 @@ class AskRequest(BaseModel):
     limit: int = 5
     conversation_id: uuid.UUID | None = None
     course_id: uuid.UUID | None = None
+    semester_id: uuid.UUID | None = None
 
 
 class RAGSource(BaseModel):
