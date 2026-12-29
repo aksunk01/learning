@@ -27,6 +27,7 @@ import { PdfViewer } from "@/components/documents/pdf-viewer";
 import { Field, FieldGroup, FieldLabel, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
 import { SetupProgressCard } from "@/components/semesters/setup-progress-card";
 import { usePageBreadcrumb } from "@/components/providers/breadcrumb-provider";
 import { CheckIcon, Loader2Icon, UploadIcon } from "lucide-react";
@@ -102,7 +103,8 @@ export default function NewCourseInSemesterPage() {
   // setup" button is resuming that same draft course rather than starting a
   // fresh one.
   const resumeCourseId = searchParams.get("courseId");
-  const hasResumedRef = useRef(false);
+  const validatedCourseIdRef = useRef(null);
+  const [resumeAttempt, setResumeAttempt] = useState(0);
 
   const [token, setToken] = useState(null);
   const [step, setStep] = useState(resumeCourseId ? "working" : "upload"); // upload | working | review
@@ -111,8 +113,9 @@ export default function NewCourseInSemesterPage() {
   );
   const [workingSeconds, setWorkingSeconds] = useState(0);
   const [error, setError] = useState("");
+  const [resumeRetryable, setResumeRetryable] = useState(false);
 
-  const [draftCourseId, setDraftCourseId] = useState(resumeCourseId || null);
+  const [draftCourseId, setDraftCourseId] = useState(null);
   const [materialId, setMaterialId] = useState(null);
   const [syllabusBlob, setSyllabusBlob] = useState(null);
 
@@ -137,13 +140,43 @@ export default function NewCourseInSemesterPage() {
   }, [router]);
 
   useEffect(() => {
-    if (!resumeCourseId || !token || hasResumedRef.current) return;
-    hasResumedRef.current = true;
+    if (!resumeCourseId || !token || validatedCourseIdRef.current === resumeCourseId) return;
+    validatedCourseIdRef.current = resumeCourseId;
+    setDraftCourseId(null);
+    setError("");
+    setResumeRetryable(false);
 
     const resume = async () => {
+      let course;
       try {
-        const course = await fetchCourse(resumeCourseId, token);
+        course = await fetchCourse(resumeCourseId, token);
+      } catch (err) {
+        if (err.status === 404) {
+          // Outcome A: confirmed not a valid draft.
+          setError("Course not found");
+          setStep("upload");
+          router.replace(`/semesters/${semesterId}/courses/new`);
+        } else {
+          // Outcome B: transient failure.
+          setError("Couldn't load your draft. Check your connection and try again.");
+          setResumeRetryable(true);
+          setStep("review");
+        }
+        return;
+      }
 
+      if (course.semester_id !== semesterId || course.code !== "TBD") {
+        // Outcome A: valid request, but not a resumable draft in this semester.
+        setError("Course not found");
+        setStep("upload");
+        router.replace(`/semesters/${semesterId}/courses/new`);
+        return;
+      }
+
+      // Outcome C: valid draft.
+      setDraftCourseId(resumeCourseId);
+
+      try {
         setForm((current) => ({
           ...current,
           name: course.name === "New Course" ? "" : course.name,
@@ -192,7 +225,12 @@ export default function NewCourseInSemesterPage() {
     };
 
     resume();
-  }, [resumeCourseId, token]);
+  }, [resumeCourseId, token, semesterId, resumeAttempt, router]);
+
+  const handleRetryResume = () => {
+    validatedCourseIdRef.current = null;
+    setResumeAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     if (step !== "working") {
@@ -300,8 +338,9 @@ export default function NewCourseInSemesterPage() {
 
   const handleStepClick = (targetStep) => {
     if (targetStep === 1) {
+      const forwardedCourseId = draftCourseId ?? resumeCourseId;
       router.push(
-        `/semesters/new?semesterId=${semesterId}${draftCourseId ? `&courseId=${draftCourseId}` : ""}`
+        `/semesters/new?semesterId=${semesterId}${forwardedCourseId ? `&courseId=${forwardedCourseId}` : ""}`
       );
       return;
     }
@@ -311,6 +350,11 @@ export default function NewCourseInSemesterPage() {
 
   const handleSave = async (event) => {
     event.preventDefault();
+
+    if (!draftCourseId) {
+      setError("Your draft hasn't loaded yet. Retry first.");
+      return;
+    }
 
     if (!form.name.trim() || !form.code.trim()) {
       setError("Name and code are required");
@@ -484,7 +528,16 @@ export default function NewCourseInSemesterPage() {
             </Field>
           </FieldGroup>
 
-          {error && <FieldError>{error}</FieldError>}
+          {error && (
+            <div className="flex items-center gap-3">
+              <FieldError>{error}</FieldError>
+              {resumeRetryable && (
+                <Button type="button" size="sm" variant="outline" onClick={handleRetryResume}>
+                  Retry
+                </Button>
+              )}
+            </div>
+          )}
 
           <div className="h-px w-full bg-border" />
 

@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { askQuestionStream } from "@/lib/assistant-api";
 import { fetchConversation, fetchConversations, deleteConversation } from "@/lib/conversations-api";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import {
   BookOpenIcon,
   PlusIcon,
@@ -37,6 +38,7 @@ export default function AssistantPage() {
   const shouldAutoScrollRef = useRef(true);
   const abortControllerRef = useRef(null);
   const router = useRouter();
+  const { effectiveSemesterId, semesterScopeStatus, refreshSemesterScope } = useFavoriteSemester();
 
   const getCourseLabel = (courseId) => {
     const course = courses.find((c) => c.id === courseId);
@@ -124,6 +126,11 @@ export default function AssistantPage() {
   const handleSendMessage = async () => {
     if (!inputValue.trim()) return;
     if (isGenerating) return;
+    if (semesterScopeStatus === "loading") return;
+    if (semesterScopeStatus === "error") {
+      refreshSemesterScope();
+      return;
+    }
 
     const trimmedInput = inputValue.trim();
     const courseId = selectedCourseId === AUTO_FOCUS_VALUE ? null : selectedCourseId;
@@ -167,6 +174,7 @@ export default function AssistantPage() {
       const result = await askQuestionStream(trimmedInput, token, {
         conversationId: selectedConversationId,
         courseId,
+        semesterId: effectiveSemesterId,
         signal: controller.signal,
         onConversation: (conversationId) => {
           setSelectedConversationId(conversationId);

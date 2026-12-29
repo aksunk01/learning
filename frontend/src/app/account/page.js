@@ -21,6 +21,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useColorIntensity } from "@/components/providers/color-intensity-provider";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import ActionWheelSettings from "@/components/account/action-wheel-settings";
 import {
   SunIcon,
@@ -85,6 +86,7 @@ export default function AccountPage() {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const { intensity, setIntensity } = useColorIntensity();
+  const { refreshSemesterScope } = useFavoriteSemester();
   const [mounted, setMounted] = useState(false);
   const [activeSection, setActiveSection] = useState(NAV_SECTIONS[0].id);
   const sectionRefs = useRef({});
@@ -281,6 +283,7 @@ export default function AccountPage() {
 
     try {
       await deleteSemester(semester.id, token);
+      refreshSemesterScope();
 
       setSemesters((current) => current.filter((item) => item.id !== semester.id));
       setDeleteDialogOpen(false);

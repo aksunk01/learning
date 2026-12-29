@@ -5,12 +5,12 @@ import { SemesterHeading } from "@/components/semesters/semester-heading";
 import { SemesterProgress } from "@/components/semester-progress";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchDashboard } from "@/lib/dashboard-api";
-import { fetchSemesters } from "@/lib/semesters-api";
 import { fetchCourses } from "@/lib/courses-api";
 import { fetchAssignmentsInRange } from "@/lib/assignments-api";
 import { getCurrentUser } from "@/lib/auth-api";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { formatDateKey, parseWallClockDate } from "@/lib/date-helpers";
 import { buildCourseMeetingsByDay } from "@/lib/course-schedule";
 import { PlannerPanel } from "@/components/planner/planner-panel";
@@ -40,8 +40,7 @@ export default function DashboardPage() {
   const [dashboardData, setDashboardData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selectedSemesterId, setSelectedSemesterId] = useState(null);
-  const [semesters, setSemesters] = useState([]);
+  const [selectedSemesterId, setSelectedSemesterId] = useState(undefined);
   const [showOverdue, setShowOverdue] = useState(false);
   const [token, setToken] = useState(null);
   const [plannerOpen, setPlannerOpen] = useState(false);
@@ -50,7 +49,8 @@ export default function DashboardPage() {
   const [todayAssignments, setTodayAssignments] = useState([]);
   const [layout, setLayout] = useState("standard");
   const [displayName, setDisplayName] = useState("");
-  const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
+  const { favoriteSemesterId, setFavoriteSemester, effectiveSemesterId, semesterScopeStatus, semesters, refreshSemesterScope } =
+    useFavoriteSemester();
   const [userLoaded, setUserLoaded] = useState(false);
   const [mainColumnHeight, setMainColumnHeight] = useState(null);
   const mainColumnObserverRef = useRef(null);
@@ -135,17 +135,30 @@ export default function DashboardPage() {
   );
 
   useEffect(() => {
-    if (favoriteSemesterId != null) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs local selector to the global favorite semester whenever it changes elsewhere (e.g. topbar switcher)
-      setSelectedSemesterId(favoriteSemesterId);
+    if (semesterScopeStatus === "ready") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs local selector to the provider's effective semester whenever it resolves or changes elsewhere (e.g. topbar switcher)
+      setSelectedSemesterId(effectiveSemesterId);
     }
-  }, [favoriteSemesterId]);
+  }, [semesterScopeStatus, effectiveSemesterId]);
 
   useEffect(() => {
-    if (!token || !userLoaded) return;
+    // undefined = scope not resolved yet
+    if (!token || !userLoaded || selectedSemesterId === undefined) return;
     loadDashboardData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, selectedSemesterId, userLoaded]);
+
+  useEffect(() => {
+    if (semesterScopeStatus === "error" && selectedSemesterId === undefined) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- surfaces the provider's scope-resolution failure (round-3 finding 1: the loading skeleton can still render ahead of this, per spec)
+      setError("Couldn't load your semesters.");
+    }
+  }, [semesterScopeStatus, selectedSemesterId]);
+
+  const handleRetryScope = () => {
+    setError("");
+    refreshSemesterScope();
+  };
 
   const { actions: addMenuActions, dialogs: addMenuDialogs } = useAddMenuActions({
     token,
@@ -161,24 +174,6 @@ export default function DashboardPage() {
     [addMenuActions]
   );
   useWheelActions("dashboard", wheelActions);
-
-  useEffect(() => {
-    if (!token) return;
-
-    let isCancelled = false;
-
-    fetchSemesters(token)
-      .then((data) => {
-        if (!isCancelled) setSemesters(data);
-      })
-      .catch(() => {
-        // Progress bar just stays hidden if this fails
-      });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -208,7 +203,8 @@ export default function DashboardPage() {
   }, [token]);
 
   useEffect(() => {
-    if (!token) return;
+    // undefined = scope not resolved yet
+    if (!token || selectedSemesterId === undefined) return;
 
     let isCancelled = false;
     const todayKey = formatDateKey(new Date());
@@ -434,7 +430,13 @@ export default function DashboardPage() {
             </div>
           </CardContent>
         </Card>
-        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
+        <PlannerPanel
+          open={plannerOpen}
+          onOpenChange={setPlannerOpen}
+          token={token}
+          semesterId={selectedSemesterId ?? null}
+          scopeReady={selectedSemesterId !== undefined}
+        />
         {addMenuDialogs}
       </div>
     );
@@ -451,8 +453,21 @@ export default function DashboardPage() {
             </p>
           </div>
         </div>
-        <div className="text-destructive">{error}</div>
-        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
+        <div className="flex items-center gap-3 text-destructive">
+          <span>{error}</span>
+          {semesterScopeStatus === "error" && selectedSemesterId === undefined && (
+            <Button size="sm" variant="outline" onClick={handleRetryScope}>
+              Retry
+            </Button>
+          )}
+        </div>
+        <PlannerPanel
+          open={plannerOpen}
+          onOpenChange={setPlannerOpen}
+          token={token}
+          semesterId={selectedSemesterId ?? null}
+          scopeReady={selectedSemesterId !== undefined}
+        />
         {addMenuDialogs}
       </div>
     );
@@ -462,13 +477,7 @@ export default function DashboardPage() {
     return null;
   }
 
-  const now = new Date();
-  const activeSemester = selectedSemesterId
-    ? semesters.find((semester) => semester.id === selectedSemesterId)
-    : semesters.find((semester) => {
-        if (!semester.start_date || !semester.end_date) return false;
-        return now >= parseWallClockDate(semester.start_date) && now <= parseWallClockDate(semester.end_date);
-      });
+  const activeSemester = selectedSemesterId ? semesters.find((semester) => semester.id === selectedSemesterId) : null;
 
   const {
     upcoming,
@@ -502,7 +511,13 @@ export default function DashboardPage() {
             onDataChanged={() => loadDashboardData({ silent: true })}
           />
         </div>
-        <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
+        <PlannerPanel
+          open={plannerOpen}
+          onOpenChange={setPlannerOpen}
+          token={token}
+          semesterId={selectedSemesterId ?? null}
+          scopeReady={selectedSemesterId !== undefined}
+        />
         {addMenuDialogs}
       </div>
     );
@@ -518,11 +533,7 @@ export default function DashboardPage() {
             token={token}
             value={selectedSemesterId}
             onChange={setSelectedSemesterId}
-            onSemesterUpdated={(updated) =>
-              setSemesters((current) =>
-                current.map((semester) => (semester.id === updated.id ? updated : semester))
-              )
-            }
+            onSemesterUpdated={() => refreshSemesterScope()}
             favoriteSemesterId={favoriteSemesterId}
             onToggleFavorite={handleToggleFavorite}
           />
@@ -572,7 +583,13 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <PlannerPanel open={plannerOpen} onOpenChange={setPlannerOpen} token={token} semesterId={selectedSemesterId} />
+      <PlannerPanel
+        open={plannerOpen}
+        onOpenChange={setPlannerOpen}
+        token={token}
+        semesterId={selectedSemesterId ?? null}
+        scopeReady={selectedSemesterId !== undefined}
+      />
       {addMenuDialogs}
     </div>
   );

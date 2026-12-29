@@ -7,6 +7,7 @@ import { Field, FieldGroup, FieldLabel, FieldError } from "@/components/ui/field
 import { Input } from "@/components/ui/input";
 import { SetupProgressCard } from "@/components/semesters/setup-progress-card";
 import { usePageBreadcrumb } from "@/components/providers/breadcrumb-provider";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 import { ArrowRightIcon, CalendarIcon, ChevronDownIcon } from "lucide-react";
 
 const TIME_ZONE_OPTIONS = [
@@ -29,6 +30,7 @@ function NewSemesterForm() {
 
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { refreshSemesterScope } = useFavoriteSemester();
 
   // Present when the sidebar's step 2/3 brought the user back here to edit
   // an already-created semester (and, if a course draft is in progress,
@@ -92,12 +94,14 @@ function NewSemesterForm() {
           { name: trimmedName, start_date: startDate || null, end_date: endDate || null },
           token
         );
+        refreshSemesterScope();
         goToCourseWizard(resumeSemesterId);
       } else {
         const semester = await createSemester(
           { name: trimmedName, start_date: startDate || null, end_date: endDate || null },
           token
         );
+        refreshSemesterScope();
         router.push(`/semesters/${semester.id}/courses`);
       }
     } catch (err) {
@@ -130,6 +134,7 @@ function NewSemesterForm() {
         { name: trimmedName, start_date: startDate || null, end_date: endDate || null },
         token
       );
+      refreshSemesterScope();
       goToCourseWizard(resumeSemesterId);
     } catch (err) {
       setError(err.message || "Failed to save semester");
