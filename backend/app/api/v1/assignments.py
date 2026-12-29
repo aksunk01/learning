@@ -277,7 +277,7 @@ def create_assignment(
 
 
 @all_assignments_router.get("", response_model=list[AssignmentResponse])
-def get_all_assignments(course_id: UUID | None = None, start: date | None = None, end: date | None = None, include_completed: bool = False, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def get_all_assignments(course_id: UUID | None = None, start: date | None = None, end: date | None = None, semester_id: UUID | None = None, include_completed: bool = False, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     start_at = None
     end_at = None
 
@@ -293,6 +293,7 @@ def get_all_assignments(course_id: UUID | None = None, start: date | None = None
         start_at=start_at,
         end_at=end_at,
         course_id=course_id,
+        semester_id=semester_id,
         include_completed=include_completed
     )
 

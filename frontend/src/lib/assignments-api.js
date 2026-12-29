@@ -53,7 +53,7 @@ export async function fetchCourseAssignments(courseId, token) {
 }
 
 
-export async function fetchAssignmentsInRange(startDate, endDate, token, { includeCompleted = false } = {}) {
+export async function fetchAssignmentsInRange(startDate, endDate, token, { includeCompleted = false, semesterId } = {}) {
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
 
   if (!baseUrl) {
@@ -65,6 +65,9 @@ export async function fetchAssignmentsInRange(startDate, endDate, token, { inclu
     end: endDate,
     include_completed: includeCompleted ? 'true' : 'false',
   });
+  if (semesterId) {
+    params.set('semester_id', semesterId);
+  }
 
   const response = await fetch(`${baseUrl}/api/v1/assignments?${params}`, {
     method: 'GET',

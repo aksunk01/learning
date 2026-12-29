@@ -60,6 +60,7 @@ export function StandardDashboard({
   onAssignmentClick,
   onCourseClick,
   token,
+  semesterId,
   onDataChanged,
 }) {
   const todayKey = formatDateKey(new Date());
@@ -251,7 +252,7 @@ export function StandardDashboard({
             <TodayClassesCard courseMeetingsByDay={courseMeetingsByDay} onCourseClick={onCourseClick} />
           </div>
           <div className="min-h-0 flex-1">
-            <AiPlannerCard token={token} getCourseColor={getCourseColor} onDataChanged={onDataChanged} />
+            <AiPlannerCard token={token} semesterId={semesterId} getCourseColor={getCourseColor} onDataChanged={onDataChanged} />
           </div>
         </div>
       </div>
