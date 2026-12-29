@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangleIcon,
   CalendarClockIcon,
@@ -21,6 +21,8 @@ const TYPE_FILTERS = [
   { value: "exam", label: "Exams" },
   { value: "project", label: "Projects" },
 ];
+
+const VISIBLE_ROW_LIMIT = 5;
 
 function getTypeCategory(item) {
   const type = item.assignment_type?.toLowerCase();
@@ -77,6 +79,46 @@ export function StandardDashboard({
     return typeFilter === "all" ? sortedItems : sortedItems.filter((item) => getTypeCategory(item) === typeFilter);
   }, [sortedItems, typeFilter]);
 
+  const listRef = useRef(null);
+  const cardRef = useRef(null);
+  const isCapped = filteredItems.length >= VISIBLE_ROW_LIMIT;
+  const [cardHeight, setCardHeight] = useState(null);
+
+  // Cap the list at the real rendered bottom of row 5 (row heights vary with the course pill).
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return undefined;
+    el.scrollTop = 0;
+    const measure = () => {
+      if (el.children.length > VISIBLE_ROW_LIMIT) {
+        const row = el.children[VISIBLE_ROW_LIMIT - 1];
+        el.style.maxHeight = `${row.offsetTop + row.offsetHeight + el.clientTop}px`;
+      } else {
+        el.style.maxHeight = "";
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    Array.from(el.children).slice(0, VISIBLE_ROW_LIMIT).forEach((child) => observer.observe(child));
+    return () => observer.disconnect();
+  }, [filteredItems]);
+
+  // When the left card is capped at 5 rows, measure its height so the right column can
+  // stop at the same height instead of stretching to the full row via items-stretch.
+  // Sticky: once set, keep this height even after uncapping so the right column doesn't
+  // shrink along with the left card. shortcut: if the dashboard never reaches 5+ items in
+  // a session, cardHeight stays null and the right column falls back to full-row stretch.
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el || !isCapped) return undefined;
+    const measure = () => setCardHeight(el.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isCapped]);
+
   const todayLabel = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
@@ -130,7 +172,7 @@ export function StandardDashboard({
       </div>
 
       <div className="flex w-full min-h-0 flex-1 items-stretch gap-4">
-        <div className="flex min-w-0 flex-1 flex-col rounded-[14px] border border-border bg-card">
+        <div ref={cardRef} className="flex min-w-0 max-h-full flex-1 self-start flex-col rounded-[14px] border border-border bg-card">
           <div className="flex w-full shrink-0 flex-col gap-1.5 px-4 py-3.5">
             <div className="flex w-full items-center justify-between">
               <div className="flex items-center gap-2">
@@ -158,7 +200,7 @@ export function StandardDashboard({
             </div>
             <p className="text-xs font-medium text-muted-foreground">Sorted by urgency</p>
           </div>
-          <div className="w-full min-h-0 flex-1 overflow-y-auto border-t border-border">
+          <div ref={listRef} className="relative w-full min-h-0 overflow-y-auto border-t border-border">
             {filteredItems.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">No assignments to show</p>
             ) : (
@@ -201,7 +243,10 @@ export function StandardDashboard({
           </div>
         </div>
 
-        <div className="flex w-[416px] shrink-0 flex-col gap-2.5">
+        <div
+          className={`flex w-[416px] shrink-0 flex-col gap-2.5 ${cardHeight != null ? "self-start" : ""}`}
+          style={cardHeight != null ? { height: `${cardHeight}px` } : undefined}
+        >
           <div className="shrink-0">
             <TodayClassesCard courseMeetingsByDay={courseMeetingsByDay} onCourseClick={onCourseClick} />
           </div>

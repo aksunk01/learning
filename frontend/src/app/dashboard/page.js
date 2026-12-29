@@ -462,7 +462,7 @@ export default function DashboardPage() {
 
   if (layout === "standard") {
     return (
-      <div className="flex h-dvh flex-col overflow-hidden p-6 pb-24 md:pb-6">
+      <div className="flex h-[calc(100dvh-var(--topbar-height,0px))] flex-col overflow-hidden p-6 pb-24 md:pb-6">
         <div className="min-h-0 flex-1">
           <StandardDashboard
             counts={counts}
