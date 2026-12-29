@@ -9,12 +9,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchCourses } from "@/lib/courses-api";
+import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
 
 const NONE_VALUE = "__none__";
 
 export function CourseSelect({ token, value, onChange, allowNone = false, noneLabel = "No course", autoSelectFirst = false }) {
   const [courses, setCourses] = useState([]);
   const hasAutoSelected = useRef(false);
+  const { effectiveSemesterId, semesterScopeStatus } = useFavoriteSemester();
 
   useEffect(() => {
     if (!token) return;
@@ -36,9 +38,13 @@ export function CourseSelect({ token, value, onChange, allowNone = false, noneLa
 
   useEffect(() => {
     if (!autoSelectFirst || hasAutoSelected.current || value || courses.length === 0) return;
+    if (semesterScopeStatus !== "ready") return;
+    const preferred = effectiveSemesterId
+      ? courses.find((c) => c.semester_id === effectiveSemesterId)
+      : null;
     hasAutoSelected.current = true;
-    onChange(courses[0].id);
-  }, [autoSelectFirst, courses, value, onChange]);
+    onChange((preferred ?? courses[0]).id);
+  }, [autoSelectFirst, courses, value, onChange, effectiveSemesterId, semesterScopeStatus]);
 
   return (
     <Select

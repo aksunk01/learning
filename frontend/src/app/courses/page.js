@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchCourses, deleteCourse, updateCourse } from "@/lib/courses-api";
 import { fetchCourseGrade } from "@/lib/grading-api";
 import { fetchCourseAssignments } from "@/lib/assignments-api";
-import { fetchSemesters } from "@/lib/semesters-api";
 import { useAddMenuActions } from "@/components/navigation/use-add-menu-actions";
 import { useWheelActions } from "@/components/providers/action-wheel-provider";
 import { useFavoriteSemester } from "@/components/providers/favorite-semester-provider";
@@ -33,10 +32,9 @@ const COURSES_ADD_MENU_CATALOG_IDS = {
 };
 
 export default function CoursesPage() {
-  const { favoriteSemesterId, setFavoriteSemester } = useFavoriteSemester();
-  const selectedSemesterId = favoriteSemesterId;
+  const { effectiveSemesterId, semesterScopeStatus, semesters } = useFavoriteSemester();
+  const selectedSemesterId = effectiveSemesterId;
   const [courses, setCourses] = useState([]);
-  const [semesters, setSemesters] = useState([]);
   const [activeTab, setActiveTab] = useState("all");
   const [courseStats, setCourseStats] = useState({});
   const [isLoading, setIsLoading] = useState(true);
@@ -77,19 +75,6 @@ export default function CoursesPage() {
 
     fetchCoursesData();
   }, [router]);
-
-  useEffect(() => {
-    if (!token) return;
-    let isCancelled = false;
-    fetchSemesters(token)
-      .then((data) => {
-        if (!isCancelled) setSemesters(data);
-      })
-      .catch(() => {});
-    return () => {
-      isCancelled = true;
-    };
-  }, [token]);
 
   useEffect(() => {
     if (!token || courses.length === 0) return;
@@ -181,7 +166,7 @@ export default function CoursesPage() {
   const handleAddCourse = () =>
     addMenuActions.find((action) => action.id === COURSES_ADD_MENU_CATALOG_IDS.addCourse)?.execute();
 
-  if (isLoading) {
+  if (isLoading || semesterScopeStatus === "loading") {
     return (
       <div className="flex-1 p-6 pb-24 md:pb-6">
         <div className="grid grid-cols-1 gap-[18px] md:grid-cols-2">
@@ -193,11 +178,11 @@ export default function CoursesPage() {
     );
   }
 
-  if (error) {
+  if (error || semesterScopeStatus === "error") {
     return (
       <div className="flex-1 p-6 pb-24 md:pb-6">
         <div className="rounded-lg border border-border bg-card p-6 text-center">
-          <p className="text-destructive">{error}</p>
+          <p className="text-destructive">{error || "Couldn't load your semesters."}</p>
         </div>
       </div>
     );

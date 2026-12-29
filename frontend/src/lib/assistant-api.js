@@ -1,7 +1,7 @@
 export async function askQuestionStream(
   question,
   token,
-  { conversationId = null, courseId = null, signal, onConversation, onSources, onToken } = {}
+  { conversationId = null, courseId = null, semesterId = null, signal, onConversation, onSources, onToken } = {}
 ) {
   const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -19,7 +19,8 @@ export async function askQuestionStream(
       question: question,
       limit: 5,
       conversation_id: conversationId,
-      course_id: courseId
+      course_id: courseId,
+      semester_id: semesterId
     }),
     signal
   });
